@@ -120,6 +120,18 @@
           "name": "Steps",
           "description": "A list of steps: text (a step of several lines becomes bullets), or objects with text, bullets (a list), image_url (the step's photo), title (or caption: a short heading for the step) and timers (a list of name and minutes). Step titles and timers need a Kinwall server newer than 1.0.2."
         },
+        "kit_received": {
+          "name": "Kit delivery date",
+          "description": "When this meal kit was delivered (YYYY-MM-DD). Adds it to the kits on hand in Kinwall. Needs the next Kinwall release. Leave unset to import only the recipe."
+        },
+        "kit_quantity": {
+          "name": "Kit quantity",
+          "description": "Number of kits of this recipe in the delivery, from 1 to 20 (default 1). Used only with a kit delivery date."
+        },
+        "kit_provider": {
+          "name": "Kit provider",
+          "description": "Who supplied the meal kit, up to 50 characters. Defaults to the recipe source. Used only with a kit delivery date."
+        },
         "plan_date": {
           "name": "Plan on",
           "description": "Also plan the recipe on this date, unless that slot already has a meal. The response says whether it was planned."

@@ -1,4 +1,6 @@
 """kinwall.import_recipe and kinwall.plan_meal call the meal planner API and explain failures."""
+from datetime import date
+
 import pytest
 import voluptuous as vol
 from homeassistant.const import CONF_API_KEY, CONF_URL
@@ -44,6 +46,49 @@ async def test_import_recipe_posts_the_recipe_and_returns_the_result(hass, aiocl
     aioclient_mock.post(f"{BASE_URL}/api/recipes/import", json=result)
     await hass.services.async_call(DOMAIN, "import_recipe", {"external_id": "abc", "name": "X", "plan_date": "2026-10-05", "plan_calendar_id": ""}, blocking=True, return_response=True)
     assert _last_json(aioclient_mock, "/api/recipes/import")["plan"] == {"date": "2026-10-05", "slot": "dinner"}
+
+
+@pytest.mark.parametrize("received", ["2026-10-05", date(2026, 10, 5)])
+@pytest.mark.parametrize("extra, expected", [
+    ({}, {}),
+    ({"kit_quantity": 2, "kit_provider": "Meal box"}, {"quantity": 2, "provider": "Meal box"}),
+    ({"kit_quantity": 1}, {"quantity": 1}),
+    ({"kit_quantity": 20, "kit_provider": "x" * 50}, {"quantity": 20, "provider": "x" * 50}),
+])
+async def test_import_recipe_sends_kit_delivery(hass, aioclient_mock, received, extra, expected):
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{BASE_URL}/api/recipes/import", json={"recipeId": "r1", "created": True, "planned": False})
+    await hass.services.async_call(DOMAIN, "import_recipe", {
+        "source": "meal_box", "external_id": "abc", "name": "Soup", "kit_received": received, **extra,
+    }, blocking=True, return_response=True)
+    assert _last_json(aioclient_mock, "/api/recipes/import") == {
+        "source": "meal_box", "externalId": "abc", "name": "Soup", "ingredients": [],
+        "kit": {"receivedOn": "2026-10-05", **expected},
+    }
+
+
+@pytest.mark.parametrize("extra", [{}, {"kit_received": None}, {"kit_quantity": 2, "kit_provider": "Meal box"}])
+async def test_import_recipe_omits_kit_without_delivery_date(hass, aioclient_mock, extra):
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{BASE_URL}/api/recipes/import", json={"recipeId": "r1", "created": True, "planned": False})
+    await hass.services.async_call(DOMAIN, "import_recipe", {
+        "external_id": "abc", "name": "Soup", **extra,
+    }, blocking=True, return_response=True)
+    assert _last_json(aioclient_mock, "/api/recipes/import") == {
+        "source": "hellofresh", "externalId": "abc", "name": "Soup", "ingredients": [],
+    }
+
+
+@pytest.mark.parametrize("extra", [
+    {"kit_received": "2026-02-30"}, {"kit_received": "tomorrow"},
+    {"kit_quantity": 0}, {"kit_quantity": 21}, {"kit_quantity": 1.5},
+    {"kit_quantity": True}, {"kit_provider": "x" * 51},
+])
+def test_import_recipe_rejects_invalid_kit_fields(extra):
+    from custom_components.kinwall.services import IMPORT_RECIPE_SCHEMA
+
+    with pytest.raises(vol.Invalid):
+        IMPORT_RECIPE_SCHEMA({"external_id": "abc", "name": "Soup", **extra})
 
 
 async def test_import_recipe_takes_structured_steps(hass, aioclient_mock):

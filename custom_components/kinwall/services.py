@@ -37,6 +37,14 @@ _STEP = vol.Any(
     }),
 )
 
+def _kit_quantity(value: Any) -> int:
+    """Whole kits only; don't silently round a fractional quantity down."""
+    quantity = cv.positive_int(value)
+    if isinstance(value, bool) or float(value) != quantity:
+        raise vol.Invalid("Meal kit quantity must be a whole number")
+    return vol.Range(min=1, max=20)(quantity)
+
+
 IMPORT_RECIPE_SCHEMA = vol.Schema({
     vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
     vol.Optional("source", default="hellofresh"): cv.string,
@@ -50,6 +58,9 @@ IMPORT_RECIPE_SCHEMA = vol.Schema({
     vol.Optional("total_minutes"): vol.Any(None, vol.Coerce(int)),
     vol.Optional("ingredients", default=list): [_INGREDIENT],
     vol.Optional("steps"): vol.Any(None, [_STEP]),
+    vol.Optional("kit_received"): vol.Any(None, cv.date),
+    vol.Optional("kit_quantity"): _kit_quantity,
+    vol.Optional("kit_provider"): vol.All(cv.string, vol.Length(max=50)),
     vol.Optional("plan_date"): vol.Any(None, cv.date),
     vol.Optional("plan_slot", default="dinner"): vol.In(SLOTS),
     vol.Optional("plan_servings"): vol.Any(None, vol.Coerce(float)),
@@ -159,6 +170,11 @@ async def _import_recipe(call: ServiceCall) -> ServiceResponse:
             payload[api_key] = d[key]
     if d.get("steps") is not None:
         payload["steps"] = [_step(s) for s in d["steps"]]
+    if d.get("kit_received") is not None:  # older servers reject unknown fields
+        payload["kit"] = {"receivedOn": d["kit_received"].isoformat()}
+        for key, api_key in (("kit_quantity", "quantity"), ("kit_provider", "provider")):
+            if key in d:
+                payload["kit"][api_key] = d[key]
     if d.get("plan_date") is not None:
         payload["plan"] = {"date": d["plan_date"].isoformat(), "slot": d["plan_slot"]}
         if d.get("plan_servings") is not None:

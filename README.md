@@ -158,6 +158,14 @@ All four need the integration's API key to be an **admin** key (a display key ge
 | `kinwall.night_screen` | Starts (`on: true`) or ends (`on: false`) the Night screen. `displays`: wall screens by their Night screen switch (or a paired display's name or Kinwall ID); leave it empty for every wall screen. `hours`: when "on" runs out on its own (default 12). Returns `{all, displays}`, the state of every wall screen. Needs a Kinwall server newer than 1.1.0. |
 | `kinwall.plan_meal` | Plans a meal: `date`, `slot` (default `dinner`), and a `recipe_id` (such as `recipeId` from `import_recipe`) or a `title` for a free-form meal, plus optional `servings` and `notes`. Returns the meal. |
 
+To track a meal kit from any provider, set `kit_received` on `kinwall.import_recipe` to its delivery date
+(`YYYY-MM-DD`), with optional `kit_quantity` (a whole number from 1 to 20, default 1) and
+`kit_provider` (up to 50 characters, defaults to `source`). These need **the next Kinwall release**.
+Kinwall lists kits on hand for a week after delivery and puts them first in Use it up and Plan the
+week; cooking the meal uses the kit. Importing the same recipe, provider and delivery date again
+updates the quantity without adding a duplicate. Without `kit_received`, no kit fields are sent,
+so existing recipe imports keep working with older servers; quantity and provider alone are ignored.
+
 ## Example automations
 
 **Announce when all of a kid's chores are done**
@@ -302,6 +310,10 @@ The blueprint follows the integration's signed reward events, so only your Kinwa
 ### Weekly meal kit import (HelloFresh)
 
 Once a week (Sunday 10:00 by default), put your HelloFresh box on Kinwall's meal planner. Each meal you picked for the next delivery becomes a Kinwall recipe, with its ingredients scaled to your servings, its steps and a link to the recipe card, and is planned as a dinner: one a night from delivery day on, skipping nights that already have a dinner. Ingredients that ship in the box stay off your Kinwall grocery list; the pantry items you supply yourself (oil, salt, butter) go on it.
+
+Each imported recipe also sends the delivery date and the number of kits in the box, including
+doubled meals, so Kinwall can track the kits on hand alongside the planned dinners. This blueprint
+needs **the next Kinwall release** for kit tracking; update the server before re-importing the blueprint.
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FJohnDuprey%2Fkinwall-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkinwall%2Fmeal_kit_import.yaml)
 

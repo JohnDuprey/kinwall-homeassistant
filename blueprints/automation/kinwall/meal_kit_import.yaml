@@ -5,14 +5,15 @@ blueprint:
     delivery becomes a Kinwall recipe (ingredients scaled to your servings, steps, recipe card
     link) and is planned one a night from delivery day on, skipping nights that already have a
     meal. Ingredients that ship in the box stay off Kinwall grocery lists; the pantry items you
-    supply yourself go on them.
+    supply yourself go on them. Each recipe also records the box's delivery date and quantity
+    so Kinwall can show the meal kits on hand.
 
     Importing again updates the same recipes and meals instead of adding copies, so it's safe to
     run by hand (the automation's Run action) after changing your picks.
 
     Needs the [HelloFresh integration](https://github.com/kedube/ha-hellofresh) for Home
     Assistant by Katherine Dubé and the Kinwall integration set up with an admin API key. Meals has
-    to be on in Kinwall (Settings → General → Features).
+    to be on in Kinwall (Settings → General → Features). Kit tracking needs the next Kinwall release.
   domain: automation
   homeassistant:
     min_version: 2025.4.0
@@ -168,6 +169,8 @@ actions:
       sequence:
         - variables:
             recipe_servings: "{{ (household_servings | int(0)) * ([repeat.item.quantity | int(1), 1] | max) }}"
+            # Keep the recipe's quantity when the inner repeat tries available nights.
+            kit_quantity: "{{ repeat.item.quantity }}"
         - action: hellofresh.get_recipe_detail
           data: >-
             {{ {'recipe_id': repeat.item.id} | combine({'servings': recipe_servings} if recipe_servings | int(0) > 0 else {}) }}
@@ -232,6 +235,8 @@ actions:
                     {{ (t | max) if t | count else none }}
                   ingredients: "{{ ingredients }}"
                   steps: "{{ steps }}"
+                  kit_received: "{{ week.delivery_date }}"
+                  kit_quantity: "{{ kit_quantity }}"
                   plan_date: "{{ nights[repeat.index - 1] }}"
                   plan_slot: "{{ slot }}"
                   plan_calendar_id: "{{ calendar_id or none }}"

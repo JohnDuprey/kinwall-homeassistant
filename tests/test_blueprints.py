@@ -193,12 +193,16 @@ async def test_meal_kit_import_runs_end_to_end(hass, freezer, calendar_id):
     assert first["ingredients"] == [{"text": "1 cup Rice", "pantry": False}] and first["steps"] == [
         {"text": "Cook.", "bullets": [], "title": "Cook", "timers": [{"name": "Rice", "minutes": 15.0}]}, {"text": "", "bullets": ["Plate.", "Serve."], "image_url": "https://img.example/next1-2.jpg"}]
     assert [i["plan_date"].isoformat() for i in imports] == ["2026-10-13", "2026-10-14", "2026-10-13", "2026-10-14", "2026-10-15"]
+    assert [i["kit_received"].isoformat() for i in imports] == ["2026-10-13"] * len(imports)
+    assert [i["kit_quantity"] for i in imports] == [1, 1, 2, 2, 2]
 
     assert [i.get("plan_calendar_id") for i in imports] == [calendar_id] * len(imports)  # none unless one is chosen
 
     imports.clear()
     await run()  # running again finds the meals it planned
     assert [i["plan_date"].isoformat() for i in imports] == ["2026-10-13", "2026-10-13"]
+    assert [i["kit_received"].isoformat() for i in imports] == ["2026-10-13", "2026-10-13"]
+    assert [i["kit_quantity"] for i in imports] == [1, 2]
     assert planned == {"next1": "2026-10-14", "next2": "2026-10-15"}
 
 
