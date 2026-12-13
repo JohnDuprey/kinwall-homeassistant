@@ -13,7 +13,7 @@ blueprint:
 
     Needs the [HelloFresh integration](https://github.com/kedube/ha-hellofresh) for Home
     Assistant by Katherine Dubé and the Kinwall integration set up with an admin API key. Meals has
-    to be on in Kinwall (Settings → General → Features). Kit tracking needs the next Kinwall release.
+    to be on in Kinwall (Settings → General → Features). Kit tracking needs Kinwall 1.5.0 or newer.
   domain: automation
   homeassistant:
     min_version: 2025.4.0

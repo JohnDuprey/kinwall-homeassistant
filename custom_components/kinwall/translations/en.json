@@ -122,7 +122,7 @@
         },
         "kit_received": {
           "name": "Kit delivery date",
-          "description": "When this meal kit was delivered (YYYY-MM-DD). Adds it to the kits on hand in Kinwall. Needs the next Kinwall release. Leave unset to import only the recipe."
+          "description": "When this meal kit was delivered (YYYY-MM-DD). Adds it to the kits on hand in Kinwall. Needs Kinwall 1.5.0 or newer. Leave unset to import only the recipe."
         },
         "kit_quantity": {
           "name": "Kit quantity",
