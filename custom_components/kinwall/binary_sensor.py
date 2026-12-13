@@ -61,14 +61,21 @@ class KinwallFreeTimeSensor(KinwallEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         decision = self.coordinator.data.routines.get(self._member_id, {})
-        return decision.get("enabled") is True and decision.get("reason") == "ready" and decision.get("locked") is False
+        # "bonus": open only because of bonus Free time (a grown-up's grant or a used Free time reward).
+        return decision.get("enabled") is True and decision.get("reason") in ("ready", "bonus") and decision.get("locked") is False
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         decision = self.coordinator.data.routines.get(self._member_id, {})
         return {"member_id": self._member_id, **{
             key: decision.get(key) for key in ("enabled", "reason", "locked", "effectiveStart", "effectiveCutoff", "timezone", "checkedAt", "validUntil", "total")
-        }, "remaining": len(decision.get("remaining", []))}
+        }, "remaining": len(decision.get("remaining", [])), **self._bonus(decision.get("bonus") or {})}
+
+    @staticmethod
+    def _bonus(bonus: dict[str, Any]) -> dict[str, Any]:
+        """Bonus Free time (Kinwall 1.6+); older servers send none."""
+        return {"bonusActive": bonus.get("active") is True, "bonusUntil": bonus.get("until"),
+                "bonusMinutesToday": bonus.get("grantedMinutesToday", 0), "savedMinutes": bonus.get("bankedMinutes", 0)}
 
 
 class KinwallChoreDoneSensor(KinwallEntity, BinarySensorEntity):

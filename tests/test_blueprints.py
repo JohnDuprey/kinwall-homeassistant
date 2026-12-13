@@ -321,7 +321,7 @@ async def test_switch_bedtime_follows_the_integrations_signed_events(hass, move_
 
 
 @pytest.mark.parametrize(("reason", "state", "current", "expected"), [
-    ("ready", "on", "0", [60]), ("routine", "off", "60", [0]),
+    ("ready", "on", "0", [60]), ("bonus", "on", "0", [60]), ("routine", "off", "60", [0]),
     ("scheduled", "off", "0", []), ("bedtime", "off", "60", []),
     ("off", "off", "0", []), ("ready", "unavailable", "0", []),
     ("ready", "on", "unavailable", []), ("ready", "on", "60", []),
