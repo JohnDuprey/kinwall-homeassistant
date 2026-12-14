@@ -13,6 +13,7 @@ from custom_components.kinwall.coordinator import KinwallCoordinator, KinwallDat
 @pytest.mark.parametrize(("reason", "locked", "expected"), [
     ("ready", False, True), ("routine", True, False), ("scheduled", False, False),
     ("bedtime", True, False), ("off", False, False), ("ready", True, False),
+    ("bonus", False, True), ("bonus", True, False),
 ])
 async def test_free_time_requires_an_enabled_ready_decision(hass, reason, locked, expected):
     client = AsyncMock()
@@ -28,6 +29,19 @@ async def test_free_time_requires_an_enabled_ready_decision(hass, reason, locked
     assert not sensor.available
     coordinator.data.features = {"chores": False}
     assert not sensor.available
+
+
+async def test_free_time_exposes_bonus_time(hass):
+    coordinator = KinwallCoordinator(hass, AsyncMock(), 30)
+    coordinator.data = KinwallData(members=[{"id": "m1", "name": "Maya"}], routines={"m1": {
+        "enabled": True, "locked": False, "reason": "bonus", "validUntil": "2026-10-23T00:30:00Z",
+        "bonus": {"active": True, "until": "2026-10-23T00:30:00Z", "grantedMinutesToday": 30, "bankedMinutes": 15, "usableNow": False}}})
+    coordinator.last_update_success = True
+    attrs = KinwallFreeTimeSensor(coordinator, MockConfigEntry(domain="kinwall"), "m1", "Maya").extra_state_attributes
+    assert (attrs["bonusActive"], attrs["bonusUntil"], attrs["bonusMinutesToday"], attrs["savedMinutes"]) == (True, "2026-10-23T00:30:00Z", 30, 15)
+    coordinator.data.routines["m1"].pop("bonus")  # older servers
+    attrs = KinwallFreeTimeSensor(coordinator, MockConfigEntry(domain="kinwall"), "m1", "Maya").extra_state_attributes
+    assert (attrs["bonusActive"], attrs["bonusUntil"], attrs["bonusMinutesToday"], attrs["savedMinutes"]) == (False, None, 0, 0)
 
 
 async def test_clock_changes_refresh_decision_without_a_revision_change(hass):

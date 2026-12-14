@@ -67,7 +67,7 @@ paired wall screen.
 | `sensor.<member>_points_this_week` | Member | Chore points earned this (household-timezone) week. |
 | `sensor.<member>_chores_remaining_today` | Member | Count of today's chores not yet completed. |
 | `binary_sensor.<member>_<chore>` | Member (or Family for unassigned) | One per chore: **on** once it's completed today, off while open or not due today. Attributes: `due_today`, `points`, `completed_at`, and `checklist` / `checklist_done` / `checklist_total` when the chore has a checklist. The thing to gate automations on ("is the after-school checklist done?"). New chores appear after reloading the integration. |
-| `binary_sensor.<member>_free_time` | Member (children) | **On** only when Kinwall's routine mode says that child has earned Free time right now. See [Free time](#free-time). |
+| `binary_sensor.<member>_free_time` | Member (children) | **On** only when Kinwall's routine mode says that child has Free time right now (earned, or bonus time). See [Free time](#free-time). |
 | `switch.family_night_screen` | Family | The [Night screen](#night-screen) on every wall screen. |
 | `switch.<display>_night_screen` | Wall screen | The Night screen on one paired display. |
 
@@ -122,6 +122,13 @@ chores are done and approved (one still waiting for a grown-up's OK doesn't coun
 attribute says why it's off: `routine` (chores left), `scheduled` (before the routine starts),
 `bedtime` (after free time ends) or `off` (routine mode is off for them). Other attributes:
 `remaining` (chores left), `effectiveStart`, `effectiveCutoff`, `checkedAt` and `validUntil`.
+
+With a Kinwall server newer than 1.5.0, the sensor is also on while the child has **bonus Free
+time**: extra time a grown-up gave, or a Free time reward they bought and started. Then `reason`
+is `bonus` when chores aren't done or free time has ended, and `validUntil` is when the bonus
+ends. Attributes: `bonusActive` (inside a bonus window now), `bonusUntil` (when the current Free
+time ends, bonus included, or null), `bonusMinutesToday` and `savedMinutes` (Free time reward
+minutes bought but not started). Older servers report no bonus: `bonusActive` is false.
 
 The integration asks Kinwall again whenever anything in the family changes, when the next start
 or end time passes, and at least every 15 minutes. If it can't get an answer the sensor becomes
@@ -357,8 +364,9 @@ A tap on a wall still wakes it while you're out.
 
 ### Free time unlocks a Nintendo Switch
 
-Give a Switch its play time only once Kinwall says the child has earned Free time, and take it
-back if a required chore is unchecked during the routine.
+Give a Switch its play time only once Kinwall says the child has earned Free time (or has bonus
+Free time, with a Kinwall server newer than 1.5.0), and take it back if a required chore is
+unchecked during the routine.
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FJohnDuprey%2Fkinwall-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkinwall%2Ffree_time_switch.yaml)
 
