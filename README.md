@@ -378,10 +378,21 @@ The allowance is a daily total: time already played today counts toward it. When
 ready the automation turns on Suspend software and grants the allowance; while required chores
 are unfinished or waiting for a grown-up's OK it sets the allowance back to zero. It does nothing
 before the routine starts, after free time ends, when routine mode is off, or while an entity is
-unavailable, and it checks again when Home Assistant starts. It never changes the Switch's
-bedtime, so keep your school-time reset and Nintendo bedtime as they are (start the routine after
-the school reset), and turn off older checklist-based automations so they can't skip the chores.
-Changes reach the Switch through Nintendo's servers, so an offline console catches up later.
+unavailable, and it checks again when Home Assistant starts. Keep your school-time reset and
+Nintendo bedtime as they are (start the routine after the school reset), and turn off older
+checklist-based automations so they can't skip the chores. Changes reach the Switch through
+Nintendo's servers, so an offline console catches up later.
+
+**Free time past bedtime (optional).** Without it, Free time that starts after the Switch's
+bedtime (say, saved minutes spent at 6:32 PM with bedtime at 6:30 PM) leaves the Switch locked. To
+move bedtime along with Free time, create a **Text** helper for each automation (for example
+"Maya's Switch saved bedtime"), then set **Switch bedtime** to the Switch's **Bedtime alarm**
+entity and **Saved bedtime helper** to that helper. When Free time turns on and would run past
+bedtime, bedtime moves to when Free time ends (`bonusUntil`, or `validUntil`), rounded up to the
+next 5 minutes and at the latest 11:55 PM; more bonus time moves it again. When Free time ends,
+bedtime goes back to what it was. If a grown-up changes bedtime by hand in between, the automation
+leaves it alone until Free time ends. Leave both empty and bedtime is never changed. Re-import the
+blueprint to get these inputs; existing automations keep working without them.
 
 ### YouTube only when everyone has Free time
 
