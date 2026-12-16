@@ -5,15 +5,16 @@ blueprint:
     delivery becomes a Kinwall recipe (ingredients scaled to your servings, steps, recipe card
     link) and is planned one a night from delivery day on, skipping nights that already have a
     meal. Ingredients that ship in the box stay off Kinwall grocery lists; the pantry items you
-    supply yourself go on them. Each recipe also records the box's delivery date and quantity
-    so Kinwall can show the meal kits on hand.
+    supply yourself go on them. Each recipe also records the box's delivery date, quantity and
+    servings so Kinwall can show the meal kits on hand: each kit holds the plan's number of people
+    (or the Servings input), so a meal planned for twice that uses two kits.
 
     Importing again updates the same recipes and meals instead of adding copies, so it's safe to
     run by hand (the automation's Run action) after changing your picks.
 
     Needs the [HelloFresh integration](https://github.com/kedube/ha-hellofresh) for Home
     Assistant by Katherine Dubé and the Kinwall integration set up with an admin API key. Meals has
-    to be on in Kinwall (Settings → General → Features). Kit tracking needs Kinwall 1.5.0 or newer.
+    to be on in Kinwall (Settings → General → Features). Kit tracking needs Kinwall 1.5.0 or newer, and kit servings a Kinwall server that has them.
   domain: automation
   homeassistant:
     min_version: 2025.4.0
@@ -237,6 +238,8 @@ actions:
                   steps: "{{ steps }}"
                   kit_received: "{{ week.delivery_date }}"
                   kit_quantity: "{{ kit_quantity }}"
+                  # Each kit holds the household's servings (none when the plan size isn't known).
+                  kit_servings: "{{ household_servings | int(0) if household_servings | int(0) > 0 else none }}"
                   plan_date: "{{ nights[repeat.index - 1] }}"
                   plan_slot: "{{ slot }}"
                   plan_calendar_id: "{{ calendar_id or none }}"

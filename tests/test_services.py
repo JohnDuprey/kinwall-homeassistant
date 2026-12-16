@@ -54,6 +54,9 @@ async def test_import_recipe_posts_the_recipe_and_returns_the_result(hass, aiocl
     ({"kit_quantity": 2, "kit_provider": "Meal box"}, {"quantity": 2, "provider": "Meal box"}),
     ({"kit_quantity": 1}, {"quantity": 1}),
     ({"kit_quantity": 20, "kit_provider": "x" * 50}, {"quantity": 20, "provider": "x" * 50}),
+    ({"kit_quantity": 2, "kit_servings": 2}, {"quantity": 2, "servings": 2}),
+    ({"kit_servings": 100}, {"servings": 100}),
+    ({"kit_servings": None}, {}),  # the blueprint's "none" when it doesn't know the servings
 ])
 async def test_import_recipe_sends_kit_delivery(hass, aioclient_mock, received, extra, expected):
     await _setup(hass, aioclient_mock)
@@ -67,7 +70,7 @@ async def test_import_recipe_sends_kit_delivery(hass, aioclient_mock, received, 
     }
 
 
-@pytest.mark.parametrize("extra", [{}, {"kit_received": None}, {"kit_quantity": 2, "kit_provider": "Meal box"}])
+@pytest.mark.parametrize("extra", [{}, {"kit_received": None}, {"kit_quantity": 2, "kit_provider": "Meal box", "kit_servings": 2}])
 async def test_import_recipe_omits_kit_without_delivery_date(hass, aioclient_mock, extra):
     await _setup(hass, aioclient_mock)
     aioclient_mock.post(f"{BASE_URL}/api/recipes/import", json={"recipeId": "r1", "created": True, "planned": False})
@@ -83,6 +86,7 @@ async def test_import_recipe_omits_kit_without_delivery_date(hass, aioclient_moc
     {"kit_received": "2026-02-30"}, {"kit_received": "tomorrow"},
     {"kit_quantity": 0}, {"kit_quantity": 21}, {"kit_quantity": 1.5},
     {"kit_quantity": True}, {"kit_provider": "x" * 51},
+    {"kit_servings": 0}, {"kit_servings": 101}, {"kit_servings": 2.5}, {"kit_servings": True},
 ])
 def test_import_recipe_rejects_invalid_kit_fields(extra):
     from custom_components.kinwall.services import IMPORT_RECIPE_SCHEMA

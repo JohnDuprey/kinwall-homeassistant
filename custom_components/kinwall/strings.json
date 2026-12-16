@@ -128,6 +128,10 @@
           "name": "Kit quantity",
           "description": "Number of kits of this recipe in the delivery, from 1 to 20 (default 1). Used only with a kit delivery date."
         },
+        "kit_servings": {
+          "name": "Kit servings",
+          "description": "How many servings each kit holds, from 1 to 100, so Kinwall can tell how many kits a meal uses. Used only with a kit delivery date. Needs a Kinwall server with kit servings; leave unset for older servers."
+        },
         "kit_provider": {
           "name": "Kit provider",
           "description": "Who supplied the meal kit, up to 50 characters. Defaults to the recipe source. Used only with a kit delivery date."

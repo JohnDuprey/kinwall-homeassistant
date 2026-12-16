@@ -160,14 +160,17 @@ All four need the integration's API key to be an **admin** key (a display key ge
 
 | Action | What it does |
 |---|---|
-| `kinwall.import_recipe` | Adds a recipe to Kinwall's recipe library from another app, such as a meal kit, or updates it when the same `source` + `external_id` was imported before. Fields: `source` (default `hellofresh`), `external_id`, `name`, `description`, `source_url` (recipe card), `image_url`, `servings` (what the amounts are for), `ingredients` (lines like `"1.5 tablespoon Sour Cream"`, or `{text, pantry, category}` where `pantry: false` means it ships in the kit and stays off grocery lists), `steps` (text, or `{text, bullets, image_url, title, timers}` with the step's short instructions, photo, a short heading (`caption` works too) and timers as `[{name, minutes}]`; a text of several lines becomes bullets; titles and timers need a Kinwall server newer than 1.0.2), and optionally `plan_date` + `plan_slot` (default `dinner`) + `plan_servings` to plan it, and `plan_calendar_id` (a Kinwall calendar ID; empty = none) to also put the planned meal on that calendar at the family's usual time for that meal, unless it already has an event. Returns `{recipeId, created, planned, mealId?, reason?, calendarEventId?, calendarError?}`: `planned: false` with a `reason` when that slot already has a meal; `calendarError` says why the meal got no event. |
+| `kinwall.import_recipe` | Adds a recipe to Kinwall's recipe library from another app, such as a meal kit, or updates it when the same `source` + `external_id` was imported before. Fields: `source` (default `hellofresh`), `external_id`, `name`, `description`, `source_url` (recipe card), `image_url`, `servings` (what the amounts are for), `kit_received` + `kit_quantity` + `kit_provider` + `kit_servings` (a meal kit delivery, below), `ingredients` (lines like `"1.5 tablespoon Sour Cream"`, or `{text, pantry, category}` where `pantry: false` means it ships in the kit and stays off grocery lists), `steps` (text, or `{text, bullets, image_url, title, timers}` with the step's short instructions, photo, a short heading (`caption` works too) and timers as `[{name, minutes}]`; a text of several lines becomes bullets; titles and timers need a Kinwall server newer than 1.0.2), and optionally `plan_date` + `plan_slot` (default `dinner`) + `plan_servings` to plan it, and `plan_calendar_id` (a Kinwall calendar ID; empty = none) to also put the planned meal on that calendar at the family's usual time for that meal, unless it already has an event. Returns `{recipeId, created, planned, mealId?, reason?, calendarEventId?, calendarError?}`: `planned: false` with a `reason` when that slot already has a meal; `calendarError` says why the meal got no event. |
 | `kinwall.sync_events` | Keeps a set of events on a Kinwall calendar made in Kinwall (not a synced one): `calendar_id`, `source` (default `home_assistant`; names the set, e.g. `ha:hellofresh`), `events` (every event the source has now: `{external_id, title, start, end, all_day, notes, location, busy}`; `busy: false` shows it as free in Kinwall, on the calendar but never "Now" and with no leave-by (1.7.0; an older Kinwall server shows it as busy); all-day events take dates with the end the day after the last day, timed ones date-times, in Home Assistant's time zone without an offset), and optionally `from` + `to` (dates). New events are added, changed ones updated, and ones of that source missing from the list removed; with `from`/`to`, only those starting in that window are removed, so past ones stay. Events made in Kinwall and events of other sources are never touched, and sending the same list again changes nothing. Returns `{created, updated, deleted}`. Needs a Kinwall server newer than 1.0.2. |
 | `kinwall.night_screen` | Starts (`on: true`) or ends (`on: false`) the Night screen. `displays`: wall screens by their Night screen switch (or a paired display's name or Kinwall ID); leave it empty for every wall screen. `hours`: when "on" runs out on its own (default 12). Returns `{all, displays}`, the state of every wall screen. Needs a Kinwall server newer than 1.1.0. |
 | `kinwall.plan_meal` | Plans a meal: `date`, `slot` (default `dinner`), and a `recipe_id` (such as `recipeId` from `import_recipe`) or a `title` for a free-form meal, plus optional `servings` and `notes`. Returns the meal. |
 
 To track a meal kit from any provider, set `kit_received` on `kinwall.import_recipe` to its delivery date
-(`YYYY-MM-DD`), with optional `kit_quantity` (a whole number from 1 to 20, default 1) and
-`kit_provider` (up to 50 characters, defaults to `source`). These need **Kinwall 1.5.0** or newer.
+(`YYYY-MM-DD`), with optional `kit_quantity` (a whole number from 1 to 20, default 1),
+`kit_provider` (up to 50 characters, defaults to `source`) and `kit_servings` (how many servings
+each kit holds, a whole number from 1 to 100, so a 4-serving dinner uses both 2-serving kits).
+These need **Kinwall 1.5.0** or newer; `kit_servings` needs a Kinwall server with kit servings, as
+older servers reject the whole import when it's set. Leave it unset (or `none`) for those.
 Kinwall lists kits on hand for a week after delivery and puts them first in Use it up and Plan the
 week; cooking the meal uses the kit. Importing the same recipe, provider and delivery date again
 updates the quantity without adding a duplicate. Without `kit_received`, no kit fields are sent,
@@ -318,9 +321,12 @@ The blueprint follows the integration's signed reward events, so only your Kinwa
 
 Once a week (Sunday 10:00 by default), put your HelloFresh box on Kinwall's meal planner. Each meal you picked for the next delivery becomes a Kinwall recipe, with its ingredients scaled to your servings, its steps and a link to the recipe card, and is planned as a dinner: one a night from delivery day on, skipping nights that already have a dinner. Ingredients that ship in the box stay off your Kinwall grocery list; the pantry items you supply yourself (oil, salt, butter) go on it.
 
-Each imported recipe also sends the delivery date and the number of kits in the box, including
-doubled meals, so Kinwall can track the kits on hand alongside the planned dinners. This blueprint
-needs **Kinwall 1.5.0** or newer for kit tracking; update the server before re-importing the blueprint.
+Each imported recipe also sends the delivery date, the number of kits in the box (including
+doubled meals) and the servings in each kit, so Kinwall can track the kits on hand alongside the
+planned dinners. Each kit holds your HelloFresh plan's number of people (or the **Servings** input);
+when neither is known, no kit servings are sent. This blueprint needs **Kinwall 1.5.0** or newer for
+kit tracking, and a Kinwall server with kit servings once it knows your servings; update the server
+before re-importing the blueprint.
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FJohnDuprey%2Fkinwall-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkinwall%2Fmeal_kit_import.yaml)
 

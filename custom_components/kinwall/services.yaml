@@ -73,6 +73,14 @@ import_recipe:
           max: 20
           step: 1
           mode: box
+    kit_servings:
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
     kit_provider:
       example: hellofresh
       selector:
