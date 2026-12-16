@@ -37,12 +37,14 @@ _STEP = vol.Any(
     }),
 )
 
-def _kit_quantity(value: Any) -> int:
-    """Whole kits only; don't silently round a fractional quantity down."""
-    quantity = cv.positive_int(value)
-    if isinstance(value, bool) or float(value) != quantity:
-        raise vol.Invalid("Meal kit quantity must be a whole number")
-    return vol.Range(min=1, max=20)(quantity)
+def _whole(what: str, maximum: int) -> Any:
+    """Whole numbers only; don't silently round a fractional one down."""
+    def validate(value: Any) -> int:
+        number = cv.positive_int(value)
+        if isinstance(value, bool) or float(value) != number:
+            raise vol.Invalid(f"{what} must be a whole number")
+        return vol.Range(min=1, max=maximum)(number)
+    return validate
 
 
 IMPORT_RECIPE_SCHEMA = vol.Schema({
@@ -59,7 +61,8 @@ IMPORT_RECIPE_SCHEMA = vol.Schema({
     vol.Optional("ingredients", default=list): [_INGREDIENT],
     vol.Optional("steps"): vol.Any(None, [_STEP]),
     vol.Optional("kit_received"): vol.Any(None, cv.date),
-    vol.Optional("kit_quantity"): _kit_quantity,
+    vol.Optional("kit_quantity"): _whole("Meal kit quantity", 20),
+    vol.Optional("kit_servings"): vol.Any(None, _whole("Meal kit servings", 100)),
     vol.Optional("kit_provider"): vol.All(cv.string, vol.Length(max=50)),
     vol.Optional("plan_date"): vol.Any(None, cv.date),
     vol.Optional("plan_slot", default="dinner"): vol.In(SLOTS),
@@ -172,8 +175,8 @@ async def _import_recipe(call: ServiceCall) -> ServiceResponse:
         payload["steps"] = [_step(s) for s in d["steps"]]
     if d.get("kit_received") is not None:  # older servers reject unknown fields
         payload["kit"] = {"receivedOn": d["kit_received"].isoformat()}
-        for key, api_key in (("kit_quantity", "quantity"), ("kit_provider", "provider")):
-            if key in d:
+        for key, api_key in (("kit_quantity", "quantity"), ("kit_provider", "provider"), ("kit_servings", "servings")):
+            if d.get(key) is not None:
                 payload["kit"][api_key] = d[key]
     if d.get("plan_date") is not None:
         payload["plan"] = {"date": d["plan_date"].isoformat(), "slot": d["plan_slot"]}

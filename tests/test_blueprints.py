@@ -195,6 +195,7 @@ async def test_meal_kit_import_runs_end_to_end(hass, freezer, calendar_id):
     assert [i["plan_date"].isoformat() for i in imports] == ["2026-10-13", "2026-10-14", "2026-10-13", "2026-10-14", "2026-10-15"]
     assert [i["kit_received"].isoformat() for i in imports] == ["2026-10-13"] * len(imports)
     assert [i["kit_quantity"] for i in imports] == [1, 1, 2, 2, 2]
+    assert [i["kit_servings"] for i in imports] == [2] * len(imports)  # each kit feeds the household
 
     assert [i.get("plan_calendar_id") for i in imports] == [calendar_id] * len(imports)  # none unless one is chosen
 
