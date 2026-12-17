@@ -90,6 +90,12 @@ triggers:
   - trigger: state
     entity_id: !input screen_time_entity
     from: unknown
+  # The Switch's bedtime can come back after a restart later than its allowance does.
+  - trigger: template
+    value_template: >-
+      {{ bedtime_entity != '' and states(bedtime_entity) is match('[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$') }}
+trigger_variables:
+  bedtime_entity: !input bedtime_entity
 variables:
   free_time_entity: !input free_time_entity
   screen_time_entity: !input screen_time_entity
@@ -105,10 +111,11 @@ actions:
         value_template: >-
           {{ bedtime_entity != '' and bedtime_helper != ''
              and states(bedtime_entity) is match('[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$')
-             and states(bedtime_helper) not in ['unavailable', 'unknown'] }}
+             and not is_state(bedtime_helper, 'unavailable') }}
     then:
       # The helper holds "usual>moved" while bedtime is moved, or "manual" once a grown-up changed
-      # it, which leaves bedtime alone until Free time ends.
+      # it, which leaves bedtime alone until Free time ends. Empty or unknown (never set) means
+      # bedtime isn't moved.
       - variables:
           bedtime_plan: >-
             {% set cur = states(bedtime_entity) %}
@@ -137,15 +144,6 @@ actions:
             {% endif %}
       - if:
           - condition: template
-            value_template: "{{ bedtime_plan.set != '' }}"
-        then:
-          - action: time.set_value
-            target:
-              entity_id: "{{ bedtime_entity }}"
-            data:
-              time: "{{ bedtime_plan.set }}"
-      - if:
-          - condition: template
             value_template: "{{ bedtime_plan.store != states(bedtime_helper) }}"
         then:
           - action: input_text.set_value
@@ -153,6 +151,16 @@ actions:
               entity_id: "{{ bedtime_helper }}"
             data:
               value: "{{ bedtime_plan.store }}"
+      # Save first and move only once it's saved, so a moved bedtime can always go back.
+      - if:
+          - condition: template
+            value_template: "{{ bedtime_plan.set != '' and states(bedtime_helper) == bedtime_plan.store }}"
+        then:
+          - action: time.set_value
+            target:
+              entity_id: "{{ bedtime_entity }}"
+            data:
+              time: "{{ bedtime_plan.set }}"
   - choose:
       - conditions:
           - condition: template

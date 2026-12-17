@@ -402,8 +402,11 @@ entity and **Saved bedtime helper** to that helper. When Free time turns on and 
 bedtime, bedtime moves to when Free time ends (`bonusUntil`, or `validUntil`), rounded up to the
 next 5 minutes and at the latest 11:55 PM; more bonus time moves it again. When Free time ends,
 bedtime goes back to what it was. If a grown-up changes bedtime by hand in between, the automation
-leaves it alone until Free time ends. Leave both empty and bedtime is never changed. Re-import the
-blueprint to get these inputs; existing automations keep working without them.
+leaves it alone until Free time ends. Leave both empty and bedtime is never changed. A new, empty
+helper is fine: the automation saves bedtime there before moving it, and only moves it once it's
+saved. After a Home Assistant restart, bedtime goes back as soon as the Switch reports it again. If
+the helper is unavailable, bedtime isn't moved. Re-import the blueprint to get these inputs and
+fixes; existing automations keep working without them.
 
 ### YouTube only when everyone has Free time
 

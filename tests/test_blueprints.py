@@ -559,17 +559,24 @@ async def test_display_restores_when_either_child_loses_free_time(hass):
     ("18:40", "on", "bonus", "19:02:00", "18:00:00", "18:30:00>19:05:00", [], "manual"),  # changed during Free time
     ("18:45", "on", "bonus", "19:32:00", "18:00:00", "manual", [], "manual"),  # and stays hands-off
     ("19:40", "off", "bedtime", None, "18:00:00", "manual", [], ""),
+    # A helper never written (or after a restart) reads unknown: Free time from 6:30:41 PM still moves it.
+    ("18:30:41", "on", "bonus", "19:00:40", "18:30:00", "unknown", ["19:05:00"], "18:30:00>19:05:00"),
+    ("18:30:41", "on", "bonus", "19:00:40", "18:30:00", "", ["19:05:00"], "18:30:00>19:05:00"),
+    ("18:30:41", "on", "bonus", "19:00:40", "18:30:00", "unavailable", [], "unavailable"),  # can't save it: skip
+    ("18:30:41", "on", "bonus", "19:00:40", "18:30:00", None, [], None),  # no such helper: skip
+    ("19:01", "off", "bedtime", None, "18:30:00", "unknown", [], ""),
 ])
 async def test_free_time_switch_moves_bedtime_to_the_end_of_free_time(hass, freezer, now, state, reason, until, bedtime, saved, moved_to, saved_after):
-    freezer.move_to(f"2026-12-15T{now}:00-08:00")
+    freezer.move_to(f"2026-12-15T{now}{'' if now.count(':') == 2 else ':00'}-08:00")
     until = until and f"2026-12-15T{until}-08:00"
     hass.states.async_set("binary_sensor.maya_free_time", state, {"reason": reason, "bonusUntil": until if reason == "bonus" else None, "validUntil": until})
     hass.states.async_set("number.switch_time", "-1")
     hass.states.async_set("time.switch_bedtime", bedtime)
-    hass.states.async_set("input_text.switch_bedtime", saved)
+    if saved is not None:
+        hass.states.async_set("input_text.switch_bedtime", saved)
     moved = []
     hass.services.async_register("time", "set_value", lambda call: moved.append(call.data["time"]))
-    hass.services.async_register("input_text", "set_value", lambda call: hass.states.async_set("input_text.switch_bedtime", call.data["value"]))
+    hass.services.async_register("input_text", "set_value", lambda call: saved is not None and hass.states.async_set("input_text.switch_bedtime", call.data["value"]))
     hass.services.async_register("number", "set_value", lambda call: None)
     hass.services.async_register("switch", "turn_on", lambda call: None)
     blueprint = Blueprint(load_yaml(BLUEPRINTS / "free_time_switch.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
@@ -579,7 +586,37 @@ async def test_free_time_switch_moves_bedtime_to_the_end_of_free_time(hass, free
     await hass.async_block_till_done()
     await hass.services.async_call("automation", "trigger", {"entity_id": "automation.free", "skip_condition": False}, blocking=True)
     await hass.async_block_till_done()
-    assert (moved, hass.states.get("input_text.switch_bedtime").state) == (moved_to, saved_after)
+    helper = hass.states.get("input_text.switch_bedtime")
+    assert (moved, helper and helper.state) == (moved_to, saved_after)
+
+
+async def test_free_time_switch_puts_bedtime_back_after_a_restart(hass, freezer):
+    """Bedtime moved from an unknown helper goes back when Free time ends, even across a restart."""
+    freezer.move_to("2026-12-15T18:30:41-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "on", {"reason": "bonus", "bonusUntil": "2026-12-15T19:00:40-08:00"})
+    hass.states.async_set("number.switch_time", "-1")
+    hass.states.async_set("time.switch_bedtime", "18:30:00")
+    hass.states.async_set("input_text.switch_bedtime", "unknown")
+    hass.services.async_register("time", "set_value", lambda call: hass.states.async_set("time.switch_bedtime", call.data["time"]))
+    hass.services.async_register("input_text", "set_value", lambda call: hass.states.async_set("input_text.switch_bedtime", call.data["value"]))
+    hass.services.async_register("number", "set_value", lambda call: None)
+    hass.services.async_register("switch", "turn_on", lambda call: None)
+    blueprint = Blueprint(load_yaml(BLUEPRINTS / "free_time_switch.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    inputs = {**REQUIRED_INPUTS["free_time_switch.yaml"], "allowance": -1, "bedtime_entity": "time.switch_bedtime", "bedtime_helper": "input_text.switch_bedtime"}
+    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
+    assert await async_setup_component(hass, "automation", {"automation": [{**config, "id": "free", "alias": "free"}]})
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.free", "skip_condition": False}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("time.switch_bedtime").state == "19:05:00"
+    # Restart: the Switch comes back after Free time ended; the helper restored "usual>moved".
+    freezer.move_to("2026-12-15T19:10:00-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "bedtime"})
+    hass.states.async_set("time.switch_bedtime", "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get("input_text.switch_bedtime").state == "18:30:00>19:05:00"
+    hass.states.async_set("time.switch_bedtime", "19:05:00")
+    await hass.async_block_till_done()
+    assert (hass.states.get("time.switch_bedtime").state, hass.states.get("input_text.switch_bedtime").state) == ("18:30:00", "")
 
 
 async def test_free_time_switch_needs_the_helper_to_move_bedtime(hass, freezer):
