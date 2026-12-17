@@ -3,7 +3,7 @@ blueprint:
   description: >-
     Keeps your HelloFresh deliveries on a Kinwall calendar: a "📦 HelloFresh delivery" event on
     each delivery day (all day and shown as free by default), with the delivery window first in
-    its notes when it reads, followed by the meals you picked. Turn on "Show the delivery window
+    its notes when it reads, followed by the meals you picked and the box's extras. Turn on "Show the delivery window
     as a timed event" to use that window as the event's time instead. Adds a "Pick HelloFresh meals" reminder before each
     selection deadline for a box that still needs picks.
 
@@ -135,7 +135,12 @@ actions:
             {% set names = picked | map(attribute='name') | select('string') | list %}
             {% set count = w.meals_selected if w.meals_selected is number else picked | count %}
             {% set tally = (count ~ ' of ' ~ w.meals_required ~ ' meals picked') if w.meals_required is number else (count ~ ' meals picked') %}
-            {% set event = {'external_id': 'delivery-' ~ w.week_id, 'title': '📦 HelloFresh delivery', 'notes': (names + [tally]) | join('\n')} %}
+            {% set extras = namespace(lines=[]) %}
+            {% for m in (w.market_items or []) if m is mapping and m.name and (m.is_selected or (m.selected_quantity or 0) > 0) %}
+              {% set extras.lines = extras.lines + [(m.selected_quantity or 1) ~ '× ' ~ m.name] %}
+            {% endfor %}
+            {% set extra_lines = (['Extras:'] + extras.lines) if extras.lines else [] %}
+            {% set event = {'external_id': 'delivery-' ~ w.week_id, 'title': '📦 HelloFresh delivery', 'notes': (names + [tally] + extra_lines) | join('\n')} %}
             {% if deliveries_free %}{% set event = event | combine({'busy': false}) %}{% endif %}
             {% set window = (w.slot_label or '') | regex_findall('(\\d{1,2})(?::(\\d{2}))?\\s*([AaPp])\\.?[Mm]\\.?\\s*[-–—to]+\\s*(\\d{1,2})(?::(\\d{2}))?\\s*([AaPp])\\.?[Mm]') %}
             {% set d = strptime(day, '%Y-%m-%d').date() %}

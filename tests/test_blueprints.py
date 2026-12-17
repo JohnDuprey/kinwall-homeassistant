@@ -219,7 +219,9 @@ DELIVERIES = {"weeks": [
         {"recipe_id": "a", "name": "Creamy Chicken", "is_selected": True}, {"recipe_id": "b", "name": "Tacos", "is_selected": True},
         {"recipe_id": "c", "name": "Not picked", "is_selected": False}, {"recipe_id": "d", "is_selected": True}]),
     _delivery_week("2026-W42", "2026-10-14", is_skipped=True),
-    _delivery_week("2026-W43", "2026-10-21", holiday_delivery_date="2026-10-22", slot_label="Thursday", selection_deadline="2026-10-16T09:00:00-04:00", needs_selection=True),
+    _delivery_week("2026-W43", "2026-10-21", holiday_delivery_date="2026-10-22", slot_label="Thursday", selection_deadline="2026-10-16T09:00:00-04:00", needs_selection=True, market_items=[
+        {"item_id": "g1", "name": "Garlic Chicken Gyoza", "is_selected": True, "selected_quantity": 2}, {"item_id": "s1", "name": "Salmon", "is_selected": True, "selected_quantity": None},
+        {"item_id": "n1", "name": "Not picked", "is_selected": False, "selected_quantity": 0}]),
     _delivery_week("2026-W44", "2026-10-28", slot_label="Wednesdays: 9:30 PM - 1 AM", meals_selected=3, selection_deadline="2026-10-23T12:00:00-04:00"),
     _delivery_week("2026-W50", "2026-12-09"),  # beyond the weeks ahead
     {"week_id": "2026-W51", "delivery_date": None},
@@ -237,7 +239,8 @@ async def test_delivery_events(hass, freezer, timed_deliveries):
          "all_day": not timed_deliveries, "start": "2026-10-07T08:00:00" if timed_deliveries else "2026-10-07", "end": "2026-10-07T20:00:00" if timed_deliveries else "2026-10-08"},
         # 11:59 PM Pacific is 2:59 AM in New York: before 6 AM, so all day on the day before.
         {"external_id": "deadline-2026-W41", "title": "Pick HelloFresh meals", "all_day": True, "start": "2026-10-02", "end": "2026-10-03", "notes": "by 2:59 AM Saturday"},
-        {"external_id": "delivery-2026-W43", "title": "📦 HelloFresh delivery", "notes": "0 of 3 meals picked", "all_day": True, "start": "2026-10-22", "end": "2026-10-23"},
+        # The box's extras follow the meals, whether or not a pantry list is set.
+        {"external_id": "delivery-2026-W43", "title": "📦 HelloFresh delivery", "notes": "0 of 3 meals picked\nExtras:\n2× Garlic Chicken Gyoza\n1× Salmon", "all_day": True, "start": "2026-10-22", "end": "2026-10-23"},
         {"external_id": "deadline-2026-W43", "title": "Pick HelloFresh meals", "all_day": False,
          "start": "2026-10-16T08:30:00-04:00", "end": "2026-10-16T09:00:00-04:00", "notes": "by 9:00 AM"},
         {"external_id": "delivery-2026-W44", "title": "📦 HelloFresh delivery", "notes": "Delivery 9:30 PM – 1 AM\n3 of 3 meals picked",
