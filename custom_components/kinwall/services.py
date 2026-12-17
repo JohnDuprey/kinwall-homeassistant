@@ -1,9 +1,10 @@
-"""Actions: import a recipe (e.g. a meal kit's), plan a meal, sync events into a Kinwall calendar, and
-start or end the Night screen on wall screens."""
+"""Actions: import a recipe (e.g. a meal kit's), plan a meal, sync events into a Kinwall calendar, add
+items to a Kinwall list, and start or end the Night screen on wall screens."""
 from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
@@ -230,6 +231,53 @@ async def _sync_events(call: ServiceCall) -> ServiceResponse:
     return await _call("sync the events", _client(call.hass, call).sync_events(d["calendar_id"], payload))
 
 
+_LIST_ITEM = vol.Schema({
+    vol.Optional("external_id"): cv.string,
+    vol.Required("title"): cv.string,
+    vol.Optional("quantity"): vol.Any(None, vol.Coerce(str)),
+    vol.Optional("notes"): vol.Any(None, cv.string),
+    vol.Optional("category"): vol.Any(None, cv.string),
+    vol.Optional("due_date"): vol.Any(None, cv.date),
+})
+
+ADD_LIST_ITEMS_SCHEMA = vol.Schema({
+    vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
+    vol.Required("list"): cv.string,
+    vol.Optional("items", default=list): [_LIST_ITEM],
+})
+
+
+def _list_id(hass: HomeAssistant, value: str) -> str:
+    """A Kinwall list ID from its to-do entity, or the ID itself."""
+    if not value.startswith("todo."):
+        return value
+    reg = er.async_get(hass).async_get(value)
+    if not reg or reg.platform != DOMAIN or "_list_" not in reg.unique_id:
+        raise ServiceValidationError(f"{value} is not a Kinwall list")
+    return reg.unique_id.split("_list_", 1)[1]
+
+
+async def _add_list_items(call: ServiceCall) -> ServiceResponse:
+    coordinator = _coordinator(call.hass, call)
+    coordinator.require("lists")
+    list_id = _list_id(call.hass, call.data["list"])
+    items = []
+    for i in call.data["items"]:
+        item: dict[str, Any] = {"title": i["title"]}
+        # The same external_id on a list always makes the same item ID, so Kinwall adds it only once.
+        if i.get("external_id"):
+            item["id"] = str(uuid5(NAMESPACE_URL, f"kinwall:{list_id}:{i['external_id']}"))
+        for key, api_key in (("quantity", "quantity"), ("notes", "notes"), ("category", "category"), ("due_date", "dueDate")):
+            if i.get(key):
+                item[api_key] = i[key].isoformat() if key == "due_date" else i[key]
+        items.append(item)
+    if not items:
+        return {"items": []}
+    added = await _call("add the items", coordinator.client.create_list_items(list_id, items))
+    await coordinator.async_request_refresh()
+    return {"items": added}
+
+
 NIGHT_SCREEN_SCHEMA = vol.Schema({
     vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
     vol.Required("on"): cv.boolean,
@@ -277,5 +325,6 @@ async def _night_screen(call: ServiceCall) -> ServiceResponse:
 def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "import_recipe", _import_recipe, schema=IMPORT_RECIPE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "sync_events", _sync_events, schema=SYNC_EVENTS_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "add_list_items", _add_list_items, schema=ADD_LIST_ITEMS_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "plan_meal", _plan_meal, schema=PLAN_MEAL_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "night_screen", _night_screen, schema=NIGHT_SCREEN_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
