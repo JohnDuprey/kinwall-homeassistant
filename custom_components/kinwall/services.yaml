@@ -132,6 +132,25 @@ sync_events:
       selector:
         object:
 
+add_list_items:
+  fields:
+    config_entry:
+      selector:
+        config_entry:
+          integration: kinwall
+    list:
+      required: true
+      example: todo.pantry
+      selector:
+        entity:
+          integration: kinwall
+          domain: todo
+    items:
+      required: true
+      example: '[{"external_id": "hellofresh-2026-W52-1234", "title": "Garlic Chicken Gyoza", "quantity": "1", "notes": "10 oz (2 servings)", "due_date": "2026-12-30"}]'
+      selector:
+        object:
+
 plan_meal:
   fields:
     config_entry:

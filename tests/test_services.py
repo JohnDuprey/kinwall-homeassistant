@@ -5,6 +5,7 @@ import pytest
 import voluptuous as vol
 from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kinwall.const import DOMAIN
@@ -204,3 +205,31 @@ async def test_unknown_entry_is_rejected(hass, aioclient_mock):
     await _setup(hass, aioclient_mock)
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "plan_meal", {"config_entry": "nope", "date": "2026-10-06", "title": "Soup"}, blocking=True, return_response=True)
+
+
+async def test_add_list_items_posts_the_items_with_stable_ids(hass, aioclient_mock):
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.post(f"{BASE_URL}/api/lists/pantry-1/items", json=[{"id": "x", "title": "Gyoza"}])
+    response = await hass.services.async_call(DOMAIN, "add_list_items", {"list": "pantry-1", "items": [
+        {"external_id": "hellofresh-2026-W52-g1", "title": "Gyoza", "quantity": 2, "notes": "10 oz", "due_date": "2026-12-30"},
+        {"title": "Bagels", "category": None},
+    ]}, blocking=True, return_response=True)
+    assert response == {"items": [{"id": "x", "title": "Gyoza"}]}
+    sent = _last_json(aioclient_mock, "/api/lists/pantry-1/items")
+    assert sent == [
+        {"id": sent[0]["id"], "title": "Gyoza", "quantity": "2", "notes": "10 oz", "dueDate": "2026-12-30"},
+        {"title": "Bagels"},
+    ]
+    # The same external_id on the same list always becomes the same item ID, so Kinwall adds it once.
+    await hass.services.async_call(DOMAIN, "add_list_items", {"list": "pantry-1", "items": [{"external_id": "hellofresh-2026-W52-g1", "title": "Gyoza"}]}, blocking=True)
+    assert _last_json(aioclient_mock, "/api/lists/pantry-1/items")[0]["id"] == sent[0]["id"]
+
+
+async def test_add_list_items_takes_the_lists_todo_entity(hass, aioclient_mock):
+    entry = await _setup(hass, aioclient_mock)
+    er.async_get(hass).async_get_or_create("todo", DOMAIN, f"{entry.entry_id}_list_pantry-1", suggested_object_id="pantry")
+    aioclient_mock.post(f"{BASE_URL}/api/lists/pantry-1/items", json=[])
+    await hass.services.async_call(DOMAIN, "add_list_items", {"list": "todo.pantry", "items": [{"title": "Gyoza"}]}, blocking=True)
+    assert _last_json(aioclient_mock, "/api/lists/pantry-1/items") == [{"title": "Gyoza"}]
+    with pytest.raises(ServiceValidationError, match="not a Kinwall list"):
+        await hass.services.async_call(DOMAIN, "add_list_items", {"list": "todo.shopping", "items": [{"title": "Gyoza"}]}, blocking=True)

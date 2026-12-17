@@ -192,6 +192,24 @@
         }
       }
     },
+    "add_list_items": {
+      "name": "Add list items",
+      "description": "Adds items to a Kinwall list, such as a meal kit's extras to a pantry list. An item with an external ID is added only once, so sending it again changes nothing. Needs an admin API key and Kinwall 1.4.0 or newer.",
+      "fields": {
+        "config_entry": {
+          "name": "Kinwall",
+          "description": "Which Kinwall, when more than one is set up."
+        },
+        "list": {
+          "name": "List",
+          "description": "The list's to-do entity (or its Kinwall list ID)."
+        },
+        "items": {
+          "name": "Items",
+          "description": "A list of objects with title and optionally external_id (your own ID for the item: the same one is never added twice to a list), quantity, notes, category (on a pantry list: where it's kept, like Fridge) and due_date (on a pantry list: its use-by date)."
+        }
+      }
+    },
     "plan_meal": {
       "name": "Plan meal",
       "description": "Plans a meal on Kinwall's meal planner: a recipe from the library, or just a name. Needs an admin API key.",
