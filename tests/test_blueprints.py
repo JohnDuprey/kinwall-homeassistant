@@ -9,7 +9,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml
 
-from custom_components.kinwall.services import IMPORT_RECIPE_SCHEMA, SYNC_EVENTS_SCHEMA
+from custom_components.kinwall.services import ADD_LIST_ITEMS_SCHEMA, IMPORT_RECIPE_SCHEMA, SYNC_EVENTS_SCHEMA
 
 @pytest.fixture
 def expected_lingering_timers() -> bool:
@@ -46,6 +46,7 @@ def _meal_kit_templates(name: str = "meal_kit_import.yaml") -> dict[str, str]:
         for step in steps:
             found.update({k: v for k, v in step.get("variables", {}).items() if isinstance(v, str)})
             walk(step.get("repeat", {}).get("sequence", []))
+            walk(step.get("then", []))
     walk(data["actions"])
     return found
 
@@ -288,6 +289,102 @@ async def test_meal_kit_deliveries_runs_end_to_end(hass, freezer, timed_deliveri
     weeks["value"] = {"error": "not logged in"}
     await run()
     assert len(synced) == 1
+
+
+def _market(item_id, name, description=None, quantity=None, selected=None):
+    return {"item_id": item_id, "name": name, "description": description, "category": "Protein", "tags": [],
+            "is_selected": bool(quantity) if selected is None else selected, "selected_quantity": quantity}
+
+
+EXTRAS = {"weeks": [
+    _delivery_week("2026-W50", "2026-12-09", market_items=[_market("old", "Old Bagels", quantity=1)]),  # long past
+    _delivery_week("2026-W51", "2026-12-16", market_items=[
+        _market("g1", "Garlic Chicken Gyoza", "Sustainably sourced. | 10 oz (2 servings)", 2),
+        _market("b1", "Bagelista Everything Bagels", "Fresh from New York", 1),
+        _market("s1", "Atlantic Salmon Fillets", "Wild | 12 oz", None, selected=True),
+        _market("n1", "Not picked", "x | 1 lb", 0), _market("n2", "Also not picked")]),
+    _delivery_week("2026-W52", "2026-12-23", holiday_delivery_date="2026-12-22", market_items=[_market("c1", "Cookies", quantity=1)]),
+    _delivery_week("2027-W01", "2026-12-15", is_skipped=True, market_items=[_market("k1", "Skipped", quantity=1)]),
+]}
+
+
+@pytest.mark.parametrize(("now", "expected"), [
+    ("2026-12-16 06:00:00+00:00", ["g1", "b1", "s1"]),  # 1 AM in New York on delivery day
+    ("2026-12-17 23:00:00+00:00", ["g1", "b1", "s1"]),  # the day after, in case Home Assistant was down
+    ("2026-12-18 06:00:00+00:00", []),
+    ("2026-12-22 15:00:00+00:00", ["c1"]),  # the holiday-shifted day
+])
+async def test_pantry_extras(hass, freezer, now, expected):
+    await hass.config.async_set_time_zone("America/New_York")
+    freezer.move_to(now)
+    template = _meal_kit_templates("meal_kit_deliveries.yaml")["extras"]
+    extras = Template(template, hass).async_render({"hf": EXTRAS, "use_by_days": 7})
+    assert [e["external_id"].rsplit("-", 1)[1] for e in extras] == expected
+    if expected == ["g1", "b1", "s1"]:
+        assert extras == [
+            {"external_id": "hellofresh-2026-W51-g1", "title": "Garlic Chicken Gyoza", "quantity": 2, "notes": "10 oz (2 servings)\nHelloFresh extra, Dec 16 box", "due_date": "2026-12-23"},
+            # No size in the description: just where it came from.
+            {"external_id": "hellofresh-2026-W51-b1", "title": "Bagelista Everything Bagels", "quantity": 1, "notes": "HelloFresh extra, Dec 16 box", "due_date": "2026-12-23"},
+            {"external_id": "hellofresh-2026-W51-s1", "title": "Atlantic Salmon Fillets", "quantity": 1, "notes": "12 oz\nHelloFresh extra, Dec 16 box", "due_date": "2026-12-23"},
+        ]
+    if expected == ["c1"]:
+        assert extras[0]["due_date"] == "2026-12-29"
+
+
+async def test_meal_kit_deliveries_adds_extras_to_the_pantry_once(hass, freezer):
+    """Extras go on the pantry list with stable IDs (Kinwall adds each once), skipping a name
+    that's already on the list and not used up, such as ones added by hand."""
+    await hass.config.async_set_time_zone("America/New_York")
+    freezer.move_to("2026-12-16 15:00:00+00:00")
+    added = []
+    pantry = [{"summary": "garlic chicken gyoza", "status": "needs_action"}, {"summary": "Atlantic Salmon Fillets", "status": "completed"}]
+
+    async def get_weeks(call):
+        return EXTRAS
+
+    async def sync_events(call):
+        return {}
+
+    async def get_items(call):
+        assert call.data["entity_id"] == ["todo.pantry"]
+        return {"todo.pantry": {"items": [i for i in pantry if i["status"] in call.data["status"]]}}
+
+    async def add_list_items(call):
+        added.append(dict(call.data))
+        return {"items": []}
+
+    hass.services.async_register("hellofresh", "get_weeks", get_weeks, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("kinwall", "sync_events", sync_events, schema=SYNC_EVENTS_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register("todo", "get_items", get_items, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("kinwall", "add_list_items", add_list_items, schema=ADD_LIST_ITEMS_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    blueprint = Blueprint(load_yaml(BLUEPRINTS / "meal_kit_deliveries.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    automations = []
+    for n, inputs in enumerate([{"calendar_id": "cal-1"}, {"calendar_id": "cal-1", "pantry_list": "todo.pantry", "use_by_days": 5}]):
+        config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
+        automations.append({**config, "id": f"deliveries{n}", "alias": f"deliveries{n}"})
+    assert await async_setup_component(hass, "automation", {"automation": automations})
+    await hass.async_block_till_done()
+
+    # Off by default.
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.deliveries0"}, blocking=True)
+    await hass.async_block_till_done()
+    assert added == []
+
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.deliveries1"}, blocking=True)
+    await hass.async_block_till_done()
+    [call] = added
+    assert call["list"] == "todo.pantry"
+    assert [(i["external_id"], i["title"], i["quantity"], i["due_date"].isoformat()) for i in call["items"]] == [
+        ("hellofresh-2026-W51-b1", "Bagelista Everything Bagels", "1", "2026-12-21"),
+        ("hellofresh-2026-W51-s1", "Atlantic Salmon Fillets", "1", "2026-12-21"),
+    ]
+    assert "category" not in call["items"][0]
+
+    # Nothing new: no call at all.
+    pantry.extend({"summary": i["title"], "status": "needs_action"} for i in call["items"])
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.deliveries1"}, blocking=True)
+    await hass.async_block_till_done()
+    assert len(added) == 1
 
 
 @pytest.mark.parametrize(("state", "away", "home"), [

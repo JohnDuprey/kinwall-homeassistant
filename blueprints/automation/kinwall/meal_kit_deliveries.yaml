@@ -11,9 +11,14 @@ blueprint:
     go away are removed from the calendar; past deliveries stay. Events you add yourself on that
     calendar are never touched.
 
+    Optionally, on delivery day it also adds the box's extras (HelloFresh Market add-ons such as
+    gyoza or bagels) to a Kinwall pantry list, each once, with a use-by date (a week after delivery
+    by default).
+
     Needs the [HelloFresh integration](https://github.com/kedube/ha-hellofresh) for Home
     Assistant by Katherine Dubé and the Kinwall integration (1.7.0 or later) set up with an
-    admin API key, on a Kinwall server newer than 1.0.2.
+    admin API key, on a Kinwall server newer than 1.0.2. Extras on a pantry list need the Kinwall
+    integration 1.14.0 or later and Kinwall 1.4.0 or later.
   domain: automation
   homeassistant:
     min_version: 2025.4.0
@@ -64,6 +69,29 @@ blueprint:
       selector:
         boolean:
 
+    pantry_list:
+      name: Pantry list for extras
+      description: >-
+        A Kinwall pantry list to add the box's extras to on delivery day (or the day after), each
+        with how many came, its size and "HelloFresh extra, Dec 16 box". An extra already on the
+        list and not used up is left alone. Leave empty to keep extras off your lists.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: kinwall
+              domain: todo
+    use_by_days:
+      name: Extras use-by
+      description: Days after delivery an extra's use-by date is set to.
+      default: 7
+      selector:
+        number:
+          min: 0
+          max: 60
+          mode: box
+          unit_of_measurement: days
+
 mode: single
 max_exceeded: silent
 
@@ -80,6 +108,8 @@ variables:
   timed_deliveries: !input timed_deliveries
   deliveries_free: !input deliveries_free
   include_deadlines: !input include_deadlines
+  pantry_list: !input pantry_list
+  use_by_days: !input use_by_days
 
 actions:
   - action: hellofresh.get_weeks
@@ -148,3 +178,47 @@ actions:
       from: "{{ from_date }}"
       to: "{{ to_date }}"
       events: "{{ events }}"
+  - if:
+      - condition: template
+        value_template: "{{ pantry_list | default('', true) | length > 0 }}"
+    then:
+      - variables:
+          # Each selected extra of a box that isn't skipped, from its delivery day (holiday-shifted
+          # when there is one) through the next day. Its ID makes Kinwall add it only once.
+          extras: >-
+            {% set today = now().date() %}
+            {% set ns = namespace(out=[]) %}
+            {% for w in hf.weeks if w is mapping and w.delivery_date and not w.is_skipped %}
+              {% set d = strptime(w.holiday_delivery_date or w.delivery_date, '%Y-%m-%d').date() %}
+              {% if d <= today <= d + timedelta(days=1) %}
+                {% for m in (w.market_items or []) if m is mapping and m.name and (m.is_selected or (m.selected_quantity or 0) > 0) %}
+                  {% set desc = m.description or '' %}
+                  {% set size = (desc.split('|') | last | trim) if '|' in desc else '' %}
+                  {% set ns.out = ns.out + [{'external_id': 'hellofresh-' ~ w.week_id ~ '-' ~ (m.item_id or m.name), 'title': m.name,
+                    'quantity': m.selected_quantity or 1, 'notes': (size ~ '\n' if size else '') ~ 'HelloFresh extra, ' ~ d.strftime('%b ') ~ d.day ~ ' box',
+                    'due_date': (d + timedelta(days=use_by_days | int(7))).isoformat()}] %}
+                {% endfor %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.out }}
+      - condition: template
+        value_template: "{{ extras | count > 0 }}"
+      - action: todo.get_items
+        target:
+          entity_id: "{{ pantry_list }}"
+        data:
+          status: needs_action
+        response_variable: pantry
+      # Leave out an extra whose name is already on the list and not used up (one added by hand).
+      - variables:
+          new_extras: >-
+            {% set have = (pantry[pantry_list]['items'] if pantry is mapping and pantry_list in pantry else []) | map(attribute='summary') | map('lower') | list %}
+            {% set ns = namespace(out=[]) %}
+            {% for e in extras if e.title | lower not in have %}{% set ns.out = ns.out + [e] %}{% endfor %}
+            {{ ns.out }}
+      - condition: template
+        value_template: "{{ new_extras | count > 0 }}"
+      - action: kinwall.add_list_items
+        data:
+          list: "{{ pantry_list }}"
+          items: "{{ new_extras }}"
