@@ -225,26 +225,28 @@ DELIVERIES = {"weeks": [
 ]}
 
 
-async def test_delivery_events(hass, freezer):
+@pytest.mark.parametrize("timed_deliveries", [False, True])
+async def test_delivery_events(hass, freezer, timed_deliveries):
     await hass.config.async_set_time_zone("America/New_York")
     freezer.move_to("2026-09-28 14:00:00+00:00")
     template = _meal_kit_templates("meal_kit_deliveries.yaml")["events"]
-    render = lambda **v: Template(template, hass).async_render({"hf": DELIVERIES, "from_date": "2026-09-28", "to_date": "2026-11-09", "include_deadlines": True, **v})
+    render = lambda **v: Template(template, hass).async_render({"hf": DELIVERIES, "from_date": "2026-09-28", "to_date": "2026-11-09", "include_deadlines": True, "timed_deliveries": timed_deliveries, **v})
     assert render() == [
-        {"external_id": "delivery-2026-W41", "title": "📦 HelloFresh delivery", "notes": "Creamy Chicken\nTacos\n2 of 3 meals picked",
-         "all_day": False, "start": "2026-10-07T08:00:00", "end": "2026-10-07T20:00:00"},
+        {"external_id": "delivery-2026-W41", "title": "📦 HelloFresh delivery", "notes": "Delivery 8 AM – 8 PM\nCreamy Chicken\nTacos\n2 of 3 meals picked",
+         "all_day": not timed_deliveries, "start": "2026-10-07T08:00:00" if timed_deliveries else "2026-10-07", "end": "2026-10-07T20:00:00" if timed_deliveries else "2026-10-08"},
         # 11:59 PM Pacific is 2:59 AM in New York: before 6 AM, so all day on the day before.
         {"external_id": "deadline-2026-W41", "title": "Pick HelloFresh meals", "all_day": True, "start": "2026-10-02", "end": "2026-10-03", "notes": "by 2:59 AM Saturday"},
         {"external_id": "delivery-2026-W43", "title": "📦 HelloFresh delivery", "notes": "0 of 3 meals picked", "all_day": True, "start": "2026-10-22", "end": "2026-10-23"},
         {"external_id": "deadline-2026-W43", "title": "Pick HelloFresh meals", "all_day": False,
          "start": "2026-10-16T08:30:00-04:00", "end": "2026-10-16T09:00:00-04:00", "notes": "by 9:00 AM"},
-        {"external_id": "delivery-2026-W44", "title": "📦 HelloFresh delivery", "notes": "3 of 3 meals picked",
-         "all_day": False, "start": "2026-10-28T21:30:00", "end": "2026-10-29T01:00:00"},
+        {"external_id": "delivery-2026-W44", "title": "📦 HelloFresh delivery", "notes": "Delivery 9:30 PM – 1 AM\n3 of 3 meals picked",
+         "all_day": not timed_deliveries, "start": "2026-10-28T21:30:00" if timed_deliveries else "2026-10-28", "end": "2026-10-29T01:00:00" if timed_deliveries else "2026-10-29"},
     ]
     assert [e["external_id"] for e in render(include_deadlines=False)] == ["delivery-2026-W41", "delivery-2026-W43", "delivery-2026-W44"]
 
 
-async def test_meal_kit_deliveries_runs_end_to_end(hass, freezer):
+@pytest.mark.parametrize("timed_deliveries", [None, True])
+async def test_meal_kit_deliveries_runs_end_to_end(hass, freezer, timed_deliveries):
     """Weeks ahead sets the window; the events go to kinwall.sync_events as the source ha:hellofresh.
     Without weeks from HelloFresh it stops instead of clearing the calendar."""
     await hass.config.async_set_time_zone("America/New_York")
@@ -262,7 +264,10 @@ async def test_meal_kit_deliveries_runs_end_to_end(hass, freezer):
     hass.services.async_register("hellofresh", "get_weeks", get_weeks, supports_response=SupportsResponse.ONLY)
     hass.services.async_register("kinwall", "sync_events", sync_events, schema=SYNC_EVENTS_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     blueprint = Blueprint(load_yaml(BLUEPRINTS / "meal_kit_deliveries.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
-    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": {"calendar_id": "cal-1", "weeks_ahead": 4}}}).async_substitute()
+    inputs = {"calendar_id": "cal-1", "weeks_ahead": 4}
+    if timed_deliveries is not None:
+        inputs["timed_deliveries"] = timed_deliveries
+    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
     assert await async_setup_component(hass, "automation", {"automation": [{**config, "id": "deliveries", "alias": "deliveries"}]})
     await hass.async_block_till_done()
 
@@ -274,7 +279,9 @@ async def test_meal_kit_deliveries_runs_end_to_end(hass, freezer):
     [call] = synced
     assert (call["calendar_id"], call["source"], call["from"].isoformat(), call["to"].isoformat()) == ("cal-1", "ha:hellofresh", "2026-09-28", "2026-10-26")
     assert [e["external_id"] for e in call["events"]] == ["delivery-2026-W41", "deadline-2026-W41", "delivery-2026-W43", "deadline-2026-W43"]
-    assert call["events"][0]["start"].isoformat() == "2026-10-07T08:00:00-04:00"
+    assert call["events"][0]["all_day"] is (not timed_deliveries)
+    assert call["events"][0]["start"].isoformat() == ("2026-10-07T08:00:00-04:00" if timed_deliveries else "2026-10-07")
+    assert call["events"][0]["notes"].splitlines()[0] == "Delivery 8 AM – 8 PM"
     # Deliveries show as free by default (a window, not an appointment); the pick-meals reminder stays busy.
     assert [e.get("busy") for e in call["events"]] == [False, None, False, None]
 
