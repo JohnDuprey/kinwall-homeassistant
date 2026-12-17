@@ -2,8 +2,9 @@ blueprint:
   name: Kinwall meal kit deliveries (HelloFresh)
   description: >-
     Keeps your HelloFresh deliveries on a Kinwall calendar: a "📦 HelloFresh delivery" event on
-    each delivery day (in your delivery window when HelloFresh gives one, otherwise all day, shown
-    as free by default), with the meals you picked in its notes, and a "Pick HelloFresh meals" reminder before each
+    each delivery day (all day and shown as free by default), with the delivery window first in
+    its notes when it reads, followed by the meals you picked. Turn on "Show the delivery window
+    as a timed event" to use that window as the event's time instead. Adds a "Pick HelloFresh meals" reminder before each
     selection deadline for a box that still needs picks.
 
     It runs every three hours and when Home Assistant starts. Skipped weeks and deliveries that
@@ -35,6 +36,15 @@ blueprint:
           min: 1
           max: 12
           mode: box
+    timed_deliveries:
+      name: Show the delivery window as a timed event
+      description: >-
+        Use the delivery window as the event's start and end when it reads. Leave off for an
+        all-day event. The window stays first in the notes either way; without a readable window,
+        the event is always all day.
+      default: false
+      selector:
+        boolean:
     deliveries_free:
       name: Show deliveries as free
       description: >-
@@ -67,6 +77,7 @@ triggers:
 variables:
   calendar_id: !input calendar_id
   weeks_ahead: !input weeks_ahead
+  timed_deliveries: !input timed_deliveries
   deliveries_free: !input deliveries_free
   include_deadlines: !input include_deadlines
 
@@ -83,7 +94,7 @@ actions:
       from_date: "{{ now().date().isoformat() }}"
       to_date: "{{ (now().date() + timedelta(weeks=weeks_ahead | int(6))).isoformat() }}"
       # One delivery event per week that isn't skipped, on the holiday-shifted day when there is
-      # one; timed from the slot's window ("Wednesdays: 8AM - 8PM") when it reads, else all day.
+      # one; all day unless timed deliveries are enabled and the slot's window reads.
       # Plus a reminder on the selection deadline (local time) of each week that needs picks.
       events: >-
         {% set ns = namespace(out=[]) %}
@@ -102,6 +113,11 @@ actions:
               {% set m = window[0] %}
               {% set start = (m[0] | int % 12 + (12 if m[2] | lower == 'p' else 0)) * 60 + (m[1] or 0) | int %}
               {% set end = (m[3] | int % 12 + (12 if m[5] | lower == 'p' else 0)) * 60 + (m[4] or 0) | int %}
+              {% set start_label = (start // 60 % 12 or 12) ~ (':%02d' | format(start % 60) if start % 60 else '') ~ (' AM' if start < 720 else ' PM') %}
+              {% set end_label = (end // 60 % 12 or 12) ~ (':%02d' | format(end % 60) if end % 60 else '') ~ (' AM' if end < 720 else ' PM') %}
+              {% set event = event | combine({'notes': 'Delivery ' ~ start_label ~ ' – ' ~ end_label ~ '\n' ~ event.notes}) %}
+            {% endif %}
+            {% if timed_deliveries and window %}
               {% set end_day = d + timedelta(days=1 if end <= start else 0) %}
               {% set event = event | combine({'all_day': false,
                 'start': d.isoformat() ~ 'T%02d:%02d:00' | format(start // 60, start % 60),
