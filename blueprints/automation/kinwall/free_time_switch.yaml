@@ -71,7 +71,10 @@ blueprint:
         entity:
           domain: input_text
 
-mode: restart
+# Queued, not restart: one Free time change fires several triggers, and restarting would cancel a
+# slow Nintendo call. Each run reads the current states, so the last one wins.
+mode: queued
+max_exceeded: silent
 triggers:
   - trigger: state
     entity_id: !input free_time_entity
@@ -94,8 +97,15 @@ triggers:
   - trigger: template
     value_template: >-
       {{ bedtime_entity != '' and states(bedtime_entity) is match('[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$') }}
+  # The Switch reports bedtime back after Free time: forget the saved one.
+  - trigger: template
+    value_template: >-
+      {{ bedtime_entity != '' and bedtime_helper != '' and not is_state(free_time_entity, 'on')
+         and states(bedtime_helper) is search('>') and states(bedtime_helper).split('>')[0] == states(bedtime_entity) }}
 trigger_variables:
+  free_time_entity: !input free_time_entity
   bedtime_entity: !input bedtime_entity
+  bedtime_helper: !input bedtime_helper
 variables:
   free_time_entity: !input free_time_entity
   screen_time_entity: !input screen_time_entity
@@ -139,8 +149,11 @@ actions:
               {{ {'set': '', 'store': 'manual' if on else ''} }}
             {% elif ns.target > usual %}
               {{ {'set': ns.target if cur != ns.target else '', 'store': usual ~ '>' ~ ns.target} }}
+            {% elif ours and cur != parts[0] %}
+              {# Keep the usual one until the Switch reports it back, so a failed call retries. #}
+              {{ {'set': parts[0], 'store': saved} }}
             {% else %}
-              {{ {'set': parts[0] if ours and cur != parts[0] else '', 'store': ''} }}
+              {{ {'set': '', 'store': ''} }}
             {% endif %}
       - if:
           - condition: template

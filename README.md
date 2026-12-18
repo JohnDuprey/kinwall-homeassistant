@@ -401,7 +401,8 @@ move bedtime along with Free time, create a **Text** helper for each automation 
 entity and **Saved bedtime helper** to that helper. When Free time turns on and would run past
 bedtime, bedtime moves to when Free time ends (`bonusUntil`, or `validUntil`), rounded up to the
 next 5 minutes and at the latest 11:55 PM; more bonus time moves it again. When Free time ends,
-bedtime goes back to what it was. If a grown-up changes bedtime by hand in between, the automation
+bedtime goes back to what it was. The helper keeps the usual bedtime until the Switch reports it
+back, so a call to Nintendo that fails is retried on the next update. If a grown-up changes bedtime by hand in between, the automation
 leaves it alone until Free time ends. Leave both empty and bedtime is never changed. A new, empty
 helper is fine: the automation saves bedtime there before moving it, and only moves it once it's
 saved. After a Home Assistant restart, bedtime goes back as soon as the Switch reports it again. If
