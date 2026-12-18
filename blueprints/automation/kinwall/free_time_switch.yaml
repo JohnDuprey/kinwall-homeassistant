@@ -7,9 +7,11 @@ blueprint:
     mode is off, or when a decision is unavailable. Keep your existing school-time reset
     and each Switch's bedtime settings.
 
-    Optionally, pick the Switch's bedtime and a Text helper: when Free time would run past
-    bedtime, bedtime moves to the end of Free time (rounded up to 5 minutes, at the latest
-    11:55 PM) and goes back when Free time ends, unless a grown-up changed it in between.
+    Optionally, pick the Switch's bedtime and a Text helper: bedtime follows the time Free time
+    ends in Kinwall's routine for the day (once a day, and again when that time changes in
+    Kinwall). When bonus Free time would run past bedtime, bedtime moves to the end of Free time
+    (rounded up to 5 minutes, at the latest 11:55 PM) and goes back when Free time ends. A
+    bedtime a grown-up changes on the Switch stays for the rest of the day.
 
     Needs the Kinwall integration 1.10.0 or later with a full-access key, a Kinwall server
     newer than 1.2.0 with Chores on and routine mode set up for the child, and Home
@@ -54,8 +56,9 @@ blueprint:
     bedtime_entity:
       name: Switch bedtime (optional)
       description: >-
-        The same Switch's Bedtime alarm. When Free time would run past it, bedtime moves to the
-        end of Free time and goes back afterwards. Leave empty to never change bedtime.
+        The same Switch's Bedtime alarm. It follows the time Free time ends in Kinwall, and when
+        bonus Free time would run past it, it moves to the end of Free time and goes back
+        afterwards. Leave empty to never change bedtime.
       default: ""
       selector:
         entity:
@@ -64,8 +67,8 @@ blueprint:
     bedtime_helper:
       name: Saved bedtime helper (optional)
       description: >-
-        A Text helper, one per automation, that remembers the usual bedtime while it's moved.
-        Needed to move bedtime.
+        A Text helper, one per automation, that remembers the usual bedtime while it's moved and
+        the day bedtime last followed Kinwall. Needed to change bedtime.
       default: ""
       selector:
         entity:
@@ -102,6 +105,14 @@ triggers:
     value_template: >-
       {{ bedtime_entity != '' and bedtime_helper != '' and not is_state(free_time_entity, 'on')
          and states(bedtime_helper) is search('>') and states(bedtime_helper).split('>')[0] == states(bedtime_entity) }}
+  # Kinwall's bedtime for today arrives (the first check after midnight) or changes in settings.
+  - trigger: template
+    value_template: >-
+      {% set cutoff = state_attr(free_time_entity, 'effectiveCutoff') %}
+      {% set today = now().strftime('%Y-%m-%d') %}
+      {{ bedtime_entity != '' and bedtime_helper != '' and state_attr(free_time_entity, 'enabled') is true
+         and cutoff is string and as_timestamp(state_attr(free_time_entity, 'checkedAt'), 0) | timestamp_custom('%Y-%m-%d') == today
+         and states(bedtime_helper) != today ~ ' ' ~ cutoff ~ ':00' }}
 trigger_variables:
   free_time_entity: !input free_time_entity
   bedtime_entity: !input bedtime_entity
@@ -123,15 +134,16 @@ actions:
              and states(bedtime_entity) is match('[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$')
              and not is_state(bedtime_helper, 'unavailable') }}
     then:
-      # The helper holds "usual>moved" while bedtime is moved, or "manual" once a grown-up changed
-      # it, which leaves bedtime alone until Free time ends. Empty or unknown (never set) means
-      # bedtime isn't moved.
+      # The helper holds "usual>moved" (plus ">day" below) while bedtime is moved, or "manual" once a
+      # grown-up changed it, which leaves bedtime alone until Free time ends. Otherwise it holds
+      # "YYYY-MM-DD HH:MM:SS", the day and Kinwall bedtime last applied, so a bedtime a grown-up
+      # changes later that day stays. Empty or unknown (never set) means neither.
       - variables:
           bedtime_plan: >-
             {% set cur = states(bedtime_entity) %}
             {% set saved = states(bedtime_helper) %}
             {% set parts = saved.split('>') %}
-            {% set moved = parts | count == 2 %}
+            {% set moved = parts | count in [2, 3] %}
             {# Still the usual one counts as ours: the Switch may not have reported the move yet. #}
             {% set ours = moved and cur in parts %}
             {% set on = is_state(free_time_entity, 'on') and state_attr(free_time_entity, 'reason') in ['ready', 'bonus'] %}
@@ -144,17 +156,41 @@ actions:
               {% set mins = 1435 if end.date() > now().date() else [((mins + 4) // 5) * 5, 1435] | min %}
               {% set ns.target = '%02d:%02d:00' | format(mins // 60, mins % 60) %}
             {% endif %}
-            {% set usual = parts[0] if ours else cur %}
+            {# Kinwall's bedtime: when Free time ends today, once Kinwall has checked today. #}
+            {% set cutoff = state_attr(free_time_entity, 'effectiveCutoff') %}
+            {% set today = now().strftime('%Y-%m-%d') %}
+            {% set fresh = state_attr(free_time_entity, 'enabled') is true and cutoff is string and cutoff is match('[0-9][0-9]:[0-9][0-9]$')
+                 and as_timestamp(state_attr(free_time_entity, 'checkedAt'), 0) | timestamp_custom('%Y-%m-%d') == today %}
+            {% set kinwall = cutoff ~ ':00' if fresh else '' %}
+            {% set day = today ~ ' ' ~ kinwall if fresh else '' %}
+            {% set prev = (parts[2] if parts | count == 3 else '') if moved else saved %}
+            {% set prev = prev if prev is match('[0-9]{4}-') else '' %}
+            {% set follow = day != '' and prev != day and saved != 'manual' %}
+            {% set usual = parts[0] if ours else (kinwall if follow and not moved else cur) %}
             {% if saved == 'manual' or (moved and not ours) %}
-              {{ {'set': '', 'store': 'manual' if on else ''} }}
+              {# Off again: the grown-up's bedtime stays for the rest of the day. #}
+              {{ {'set': '', 'store': 'manual' if on else day, 'follow': false} }}
             {% elif ns.target > usual %}
-              {{ {'set': ns.target if cur != ns.target else '', 'store': usual ~ '>' ~ ns.target} }}
+              {{ {'set': ns.target if cur != ns.target else '', 'store': usual ~ '>' ~ ns.target ~ ('>' ~ prev if prev else ''), 'follow': false} }}
             {% elif ours and cur != parts[0] %}
               {# Keep the usual one until the Switch reports it back, so a failed call retries. #}
-              {{ {'set': parts[0], 'store': saved} }}
+              {{ {'set': parts[0], 'store': saved, 'follow': false} }}
+            {% elif follow %}
+              {{ {'set': kinwall if cur != kinwall else '', 'store': day, 'follow': true} }}
             {% else %}
-              {{ {'set': '', 'store': ''} }}
+              {{ {'set': '', 'store': prev, 'follow': false} }}
             {% endif %}
+      # Following Kinwall: change bedtime first and note the day only once that worked, so a
+      # failed call retries.
+      - if:
+          - condition: template
+            value_template: "{{ bedtime_plan.follow and bedtime_plan.set != '' }}"
+        then:
+          - action: time.set_value
+            target:
+              entity_id: "{{ bedtime_entity }}"
+            data:
+              time: "{{ bedtime_plan.set }}"
       - if:
           - condition: template
             value_template: "{{ bedtime_plan.store != states(bedtime_helper) }}"
@@ -167,7 +203,7 @@ actions:
       # Save first and move only once it's saved, so a moved bedtime can always go back.
       - if:
           - condition: template
-            value_template: "{{ bedtime_plan.set != '' and states(bedtime_helper) == bedtime_plan.store }}"
+            value_template: "{{ not bedtime_plan.follow and bedtime_plan.set != '' and states(bedtime_helper) == bedtime_plan.store }}"
         then:
           - action: time.set_value
             target:

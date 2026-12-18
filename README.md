@@ -305,7 +305,7 @@ AGPL-3.0-or-later — see [LICENSE](LICENSE). Same license as Kinwall itself.
 
 ### Kinwall reward moves a Nintendo Switch bedtime
 
-When someone gets a chosen Kinwall reward (say "Nintendo Switch"), move a Switch's bedtime later for the rest of the day (6:30 PM by default), then put it back at midnight (to 6:00 PM by default). It only ever moves the bedtime later.
+When someone gets a chosen Kinwall reward (say "Nintendo Switch"), move a Switch's bedtime later for the rest of the day (6:30 PM by default), then put it back at midnight. It only ever moves the bedtime later. Pick the child's **Free time** sensor and bedtime goes back to the time Free time ends that day in their Kinwall routine (it can differ by weekday); without it, or if Kinwall hasn't checked the new day within an hour, it goes back to the fixed **Usual bedtime** (6:00 PM by default).
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FJohnDuprey%2Fkinwall-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkinwall%2Freward_switch_bedtime.yaml)
 
@@ -394,19 +394,26 @@ Nintendo bedtime as they are (start the routine after the school reset), and tur
 checklist-based automations so they can't skip the chores. Changes reach the Switch through
 Nintendo's servers, so an offline console catches up later.
 
-**Free time past bedtime (optional).** Without it, Free time that starts after the Switch's
-bedtime (say, saved minutes spent at 6:32 PM with bedtime at 6:30 PM) leaves the Switch locked. To
-move bedtime along with Free time, create a **Text** helper for each automation (for example
-"Maya's Switch saved bedtime"), then set **Switch bedtime** to the Switch's **Bedtime alarm**
-entity and **Saved bedtime helper** to that helper. When Free time turns on and would run past
-bedtime, bedtime moves to when Free time ends (`bonusUntil`, or `validUntil`), rounded up to the
+**Bedtime from Kinwall, and Free time past bedtime (optional).** Create a **Text** helper for
+each automation (for example "Maya's Switch saved bedtime"), then set **Switch bedtime** to the
+Switch's **Bedtime alarm** entity and **Saved bedtime helper** to that helper. Bedtime then
+follows the time Free time ends in the child's Kinwall routine (`effectiveCutoff`, which can
+differ by weekday): once a day, when the integration first checks the new day (within a poll
+after midnight), and again whenever that time changes in Kinwall. Until that first check the
+sensor still shows yesterday's routine, so nothing changes. A bedtime a grown-up changes on the
+Switch stays for the rest of the day; the helper notes the day bedtime last followed Kinwall
+(`2026-12-15 18:30:00`). Nothing follows while routine mode is off.
+
+Without them, bonus Free time that starts after the Switch's bedtime (say, saved minutes spent
+at 6:32 PM with bedtime at 6:30 PM) leaves the Switch locked. With them, when Free time turns on
+and would run past bedtime, bedtime moves to when Free time ends (`bonusUntil`, or `validUntil`), rounded up to the
 next 5 minutes and at the latest 11:55 PM; more bonus time moves it again. When Free time ends,
 bedtime goes back to what it was. The helper keeps the usual bedtime until the Switch reports it
 back, so a call to Nintendo that fails is retried on the next update. If a grown-up changes bedtime by hand in between, the automation
 leaves it alone until Free time ends. Leave both empty and bedtime is never changed. A new, empty
 helper is fine: the automation saves bedtime there before moving it, and only moves it once it's
 saved. After a Home Assistant restart, bedtime goes back as soon as the Switch reports it again. If
-the helper is unavailable, bedtime isn't moved. Re-import the blueprint to get these inputs and
+the helper is unavailable, bedtime isn't changed. Re-import the blueprint to get these inputs and
 fixes; existing automations keep working without them.
 
 ### YouTube only when everyone has Free time

@@ -1,13 +1,16 @@
 """Blueprints load and produce valid automations; the meal kit import picks the right week and nights."""
+import asyncio
 from pathlib import Path
 
 import pytest
 from homeassistant.components.automation.config import AUTOMATION_BLUEPRINT_SCHEMA, async_validate_config_item
 from homeassistant.components.blueprint.models import Blueprint, BlueprintInputs
 from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.kinwall.services import ADD_LIST_ITEMS_SCHEMA, IMPORT_RECIPE_SCHEMA, SYNC_EVENTS_SCHEMA
 
@@ -697,3 +700,145 @@ async def test_free_time_switch_retries_a_restore_that_did_not_apply(hass, freez
         await hass.services.async_call("automation", "trigger", {"entity_id": "automation.free", "skip_condition": False}, blocking=True)
         await hass.async_block_till_done()
     assert (calls, hass.states.get("input_text.switch_bedtime").state) == (["18:30:00", "18:30:00"], "18:30:00>19:05:00")
+
+
+def _kinwall_routine(cutoff="18:30", checked="2026-12-15T00:01:00-08:00", enabled=True, **extra):
+    return {"enabled": enabled, "effectiveCutoff": cutoff, "checkedAt": checked, **extra}
+
+
+async def _switch_bedtime_automation(hass, bedtime, saved):
+    """free_time_switch with a bedtime and helper whose fakes apply right away; returns the calls."""
+    hass.states.async_set("number.switch_time", "-1")
+    hass.states.async_set("time.switch_bedtime", bedtime)
+    hass.states.async_set("input_text.switch_bedtime", saved)
+    calls = []
+
+    def set_time(call):
+        calls.append(call.data["time"])
+        hass.states.async_set("time.switch_bedtime", call.data["time"])
+
+    hass.services.async_register("time", "set_value", set_time)
+    hass.services.async_register("input_text", "set_value", lambda call: hass.states.async_set("input_text.switch_bedtime", call.data["value"]))
+    hass.services.async_register("number", "set_value", lambda call: None)
+    hass.services.async_register("switch", "turn_on", lambda call: None)
+    blueprint = Blueprint(load_yaml(BLUEPRINTS / "free_time_switch.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    inputs = {**REQUIRED_INPUTS["free_time_switch.yaml"], "allowance": -1, "bedtime_entity": "time.switch_bedtime", "bedtime_helper": "input_text.switch_bedtime"}
+    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
+    assert await async_setup_component(hass, "automation", {"automation": [{**config, "id": "free", "alias": "free"}]})
+    await hass.async_block_till_done()
+    return calls
+
+
+@pytest.mark.parametrize(("now", "state", "attrs", "bedtime", "saved", "calls", "saved_after"), [
+    # Today's Kinwall bedtime, once Kinwall has checked today.
+    ("08:00", "off", {"reason": "scheduled", **_kinwall_routine()}, "18:00:00", "", ["18:30:00"], "2026-12-15 18:30:00"),
+    ("08:00", "off", {"reason": "scheduled", **_kinwall_routine()}, "18:30:00", "2026-12-14 18:30:00", [], "2026-12-15 18:30:00"),
+    # A grown-up changed it on the Switch after it followed Kinwall today: leave it.
+    ("15:00", "off", {"reason": "routine", **_kinwall_routine()}, "19:00:00", "2026-12-15 18:30:00", [], "2026-12-15 18:30:00"),
+    # Changed in Kinwall's settings: follow again.
+    ("15:00", "off", {"reason": "routine", **_kinwall_routine("19:15")}, "18:30:00", "2026-12-15 18:30:00", ["19:15:00"], "2026-12-15 19:15:00"),
+    # Just after midnight the sensor still shows yesterday's check: wait for today's.
+    ("00:00:30", "off", {"reason": "bedtime", **_kinwall_routine("19:00", "2026-12-14T23:59:00-08:00")}, "18:30:00", "2026-12-14 18:30:00", [], "2026-12-14 18:30:00"),
+    ("08:00", "off", {"reason": "off", **_kinwall_routine(enabled=False)}, "18:00:00", "", [], ""),  # routine mode off
+    # Changed by hand during Free time: kept for the rest of the day.
+    ("19:40", "off", {"reason": "bedtime", **_kinwall_routine()}, "18:00:00", "manual", [], "2026-12-15 18:30:00"),
+    # Back from a move: the day it followed Kinwall comes back too.
+    ("19:04", "off", {"reason": "bedtime", **_kinwall_routine()}, "18:30:00", "18:30:00>19:05:00>2026-12-15 18:30:00", [], "2026-12-15 18:30:00"),
+    ("19:03", "off", {"reason": "bedtime", **_kinwall_routine()}, "19:05:00", "18:30:00>19:05:00>2026-12-15 18:30:00", ["18:30:00"], "2026-12-15 18:30:00"),  # put back, then reported
+    # Bonus Free time past Kinwall's bedtime still moves it, remembering the day.
+    ("18:32", "on", {"reason": "bonus", "bonusUntil": "2026-12-15T19:02:30-08:00", **_kinwall_routine()}, "18:30:00", "2026-12-15 18:30:00", ["19:05:00"], "18:30:00>19:05:00>2026-12-15 18:30:00"),
+    # Not followed yet today: the usual bedtime saved is Kinwall's, not the Switch's old one.
+    ("18:32", "on", {"reason": "bonus", "bonusUntil": "2026-12-15T19:02:30-08:00", **_kinwall_routine()}, "18:00:00", "", ["19:05:00"], "18:30:00>19:05:00"),
+])
+async def test_free_time_switch_bedtime_follows_kinwall(hass, freezer, now, state, attrs, bedtime, saved, calls, saved_after):
+    freezer.move_to(f"2026-12-15T{now}{'' if now.count(':') == 2 else ':00'}-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", state, attrs)
+    made = await _switch_bedtime_automation(hass, bedtime, saved)
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.free", "skip_condition": False}, blocking=True)
+    await hass.async_block_till_done()
+    assert (made, hass.states.get("input_text.switch_bedtime").state) == (calls, saved_after)
+
+
+async def test_free_time_switch_follows_kinwall_after_midnight_and_settings_edits(hass, freezer):
+    """Wednesday's bedtime is 7:00 PM in Kinwall; Tuesday's was 6:30 PM."""
+    freezer.move_to("2026-12-15T23:59:00-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "bedtime", **_kinwall_routine(checked="2026-12-15T23:50:00-08:00")})
+    calls = await _switch_bedtime_automation(hass, "18:30:00", "2026-12-15 18:30:00")
+    freezer.move_to("2026-12-16T00:00:30-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "bedtime", **_kinwall_routine(checked="2026-12-15T23:59:30-08:00")})
+    await hass.async_block_till_done()
+    assert calls == []  # still Tuesday's routine
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "scheduled", **_kinwall_routine("19:00", "2026-12-16T00:00:45-08:00")})
+    await hass.async_block_till_done()
+    assert (calls, hass.states.get("input_text.switch_bedtime").state) == (["19:00:00"], "2026-12-16 19:00:00")
+    # A grown-up changes it on the Switch; later checks the same day leave it.
+    hass.states.async_set("time.switch_bedtime", "20:00:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "routine", **_kinwall_routine("19:00", "2026-12-16T15:00:00-08:00")})
+    await hass.async_block_till_done()
+    assert calls == ["19:00:00"]
+    # Free time's end changes in Kinwall: bedtime follows.
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "routine", **_kinwall_routine("19:30", "2026-12-16T15:05:00-08:00")})
+    await hass.async_block_till_done()
+    assert (calls, hass.states.get("input_text.switch_bedtime").state) == (["19:00:00", "19:30:00"], "2026-12-16 19:30:00")
+
+
+async def test_free_time_switch_retries_following_kinwall_when_nintendo_fails(hass, freezer):
+    freezer.move_to("2026-12-15T08:00:00-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "scheduled", **_kinwall_routine()})
+    await _switch_bedtime_automation(hass, "18:00:00", "")
+
+    def fail(call):
+        raise HomeAssistantError("Nintendo is unavailable")
+
+    hass.services.async_register("time", "set_value", fail)
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.free", "skip_condition": False}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("input_text.switch_bedtime").state == ""  # not noted, so the next update tries again
+
+
+@pytest.mark.parametrize(("free_time", "attrs", "expected"), [
+    ("", None, "18:00:00"),  # the fixed usual bedtime
+    ("binary_sensor.maya_free_time", {"reason": "scheduled", **_kinwall_routine("19:00", "2026-12-16T00:00:00-08:00")}, "19:00:00"),
+    ("binary_sensor.maya_free_time", {"reason": "off", **_kinwall_routine("19:00", "2026-12-16T00:00:00-08:00", enabled=False)}, "18:00:00"),
+])
+async def test_switch_bedtime_goes_back_to_kinwalls_bedtime(hass, freezer, free_time, attrs, expected):
+    freezer.move_to("2026-12-15T23:59:59-08:00")
+    if attrs:
+        hass.states.async_set(free_time, "off", attrs)
+    hass.states.async_set("time.switch_bedtime", "20:00:00")
+    hass.states.async_set("input_boolean.moved", "on")
+    set_values = []
+    hass.services.async_register("time", "set_value", lambda call: set_values.append(call.data["time"]))
+    hass.services.async_register("input_boolean", "turn_off", lambda call: None)
+    blueprint = Blueprint(load_yaml(BLUEPRINTS / "reward_switch_bedtime.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    inputs = {**REQUIRED_INPUTS["reward_switch_bedtime.yaml"], "free_time_entity": free_time}
+    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
+    assert await async_setup_component(hass, "automation", {"automation": [{**config, "id": "sw", "alias": "sw"}]})
+    await hass.async_block_till_done()
+    freezer.move_to("2026-12-16T00:00:00-08:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert set_values == [expected]
+
+
+async def test_switch_bedtime_waits_for_kinwalls_check_of_the_new_day(hass, freezer):
+    freezer.move_to("2026-12-15T23:59:59-08:00")
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "bedtime", **_kinwall_routine("18:30", "2026-12-15T23:59:00-08:00")})
+    hass.states.async_set("time.switch_bedtime", "20:00:00")
+    hass.states.async_set("input_boolean.moved", "on")
+    set_values = []
+    hass.services.async_register("time", "set_value", lambda call: set_values.append(call.data["time"]))
+    hass.services.async_register("input_boolean", "turn_off", lambda call: None)
+    blueprint = Blueprint(load_yaml(BLUEPRINTS / "reward_switch_bedtime.yaml"), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    inputs = {**REQUIRED_INPUTS["reward_switch_bedtime.yaml"], "free_time_entity": "binary_sensor.maya_free_time"}
+    config = BlueprintInputs(blueprint, {"use_blueprint": {"path": "x", "input": inputs}}).async_substitute()
+    assert await async_setup_component(hass, "automation", {"automation": [{**config, "id": "sw", "alias": "sw"}]})
+    await hass.async_block_till_done()
+    freezer.move_to("2026-12-16T00:00:00-08:00")
+    async_fire_time_changed(hass)
+    for _ in range(20):  # the run is waiting, so block_till_done would too
+        await asyncio.sleep(0)
+    assert set_values == []
+    hass.states.async_set("binary_sensor.maya_free_time", "off", {"reason": "scheduled", **_kinwall_routine("19:00", "2026-12-16T00:00:50-08:00")})
+    await hass.async_block_till_done()
+    assert set_values == ["19:00:00"]

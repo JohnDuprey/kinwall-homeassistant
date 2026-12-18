@@ -2,7 +2,9 @@ blueprint:
   name: Kinwall reward moves a Nintendo Switch bedtime
   description: >-
     When someone gets a chosen Kinwall reward (for example "Nintendo Switch"), move a Nintendo
-    Switch's bedtime later for the rest of the day, then put it back at midnight.
+    Switch's bedtime later for the rest of the day, then put it back at midnight: to the time
+    Free time ends in the child's Kinwall routine when you pick their Free time sensor, or to a
+    fixed usual bedtime.
 
     It follows the Kinwall integration's reward events, which it only fires for updates signed by
     your Kinwall, so nothing else can move the bedtime. By default the bedtime moves when a parent
@@ -51,9 +53,20 @@ blueprint:
       default: "18:30:00"
       selector:
         time:
+    free_time_entity:
+      name: Child's Free time (optional)
+      description: >-
+        The child's Kinwall Free time sensor. Bedtime goes back to the time Free time ends that
+        day in Kinwall, waiting up to an hour for Kinwall's first check of the new day. Leave
+        empty to use the usual bedtime below.
+      default: ""
+      selector:
+        entity:
+          integration: kinwall
+          domain: binary_sensor
     usual_bedtime:
       name: Usual bedtime
-      description: What the bedtime goes back to.
+      description: What the bedtime goes back to without a Free time sensor, or when Kinwall's isn't available.
       default: "18:00:00"
       selector:
         time:
@@ -89,6 +102,7 @@ variables:
   bedtime_entity: !input bedtime_entity
   new_bedtime: !input new_bedtime
   usual_bedtime: !input usual_bedtime
+  free_time_entity: !input free_time_entity
   moved_today: !input moved_today
 
 actions:
@@ -124,11 +138,24 @@ actions:
           - condition: template
             value_template: "{{ is_state(moved_today, 'on') }}"
         sequence:
+          # Until Kinwall's first check of the new day, the sensor still shows yesterday's routine.
+          - if:
+              - condition: template
+                value_template: "{{ free_time_entity != '' }}"
+            then:
+              - wait_template: >-
+                  {{ as_timestamp(state_attr(free_time_entity, 'checkedAt'), 0) | timestamp_custom('%Y-%m-%d') == now().strftime('%Y-%m-%d') }}
+                timeout: "01:00:00"
+          - variables:
+              bedtime: >-
+                {% set cutoff = state_attr(free_time_entity, 'effectiveCutoff') if free_time_entity != '' else none %}
+                {% set fresh = as_timestamp(state_attr(free_time_entity, 'checkedAt'), 0) | timestamp_custom('%Y-%m-%d') == now().strftime('%Y-%m-%d') %}
+                {{ cutoff ~ ':00' if fresh and state_attr(free_time_entity, 'enabled') is true and cutoff is string and cutoff is match('[0-9][0-9]:[0-9][0-9]$') else usual_bedtime }}
           - action: time.set_value
             target:
               entity_id: !input bedtime_entity
             data:
-              time: "{{ usual_bedtime }}"
+              time: "{{ bedtime }}"
           - action: input_boolean.turn_off
             target:
               entity_id: !input moved_today
