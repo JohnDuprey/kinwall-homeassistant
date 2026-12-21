@@ -442,3 +442,7 @@ has Free time. It checks when the display or a child's Free time changes, when H
 starts and every 30 seconds, and leaves DashCast itself running; offline displays are skipped.
 It only sees apps the display reports, so an app may show for a moment before the dashboard comes
 back, and it can't lock the display's launcher, voice assistant or settings.
+
+## Pet family members
+
+With a Kinwall server that supports pet members, pet calendars remain available. Points sensors, human chore lists and Free time decisions exclude pets. Existing human-assigned pet-care chore sensors and signed chore-completed events work normally; a chore covering several pets still has one completion. Older servers without member kind keep their previous behavior. Upgrade this integration before creating pets in Kinwall.

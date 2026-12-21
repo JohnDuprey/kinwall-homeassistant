@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .api import KinwallApiError
 from .const import DEFAULT_CHORE_POINTS, DOMAIN, OPT_CHORE_POINTS
 from .coordinator import KinwallCoordinator
+from .members import human_members
 from .entity import KinwallEntity, family_device_info, member_device_info
 from .services import _call
 
@@ -79,7 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
     if coordinator.feature_on("chores"):
         entities: list[TodoListEntity] = [KinwallChoreList(coordinator, entry, ANYONE_ID, "Anyone")]
-        for member in coordinator.data.members:
+        for member in human_members(coordinator.data.members):
             entities.append(KinwallChoreList(coordinator, entry, member["id"], member["name"]))
         async_add_entities(entities)
 
