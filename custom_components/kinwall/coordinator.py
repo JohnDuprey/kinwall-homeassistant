@@ -11,6 +11,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .members import is_child
 from .api import KinwallApiError, KinwallAuthError, KinwallClient
 from .const import DOMAIN, EVENTS_WINDOW_FUTURE_DAYS, EVENTS_WINDOW_PAST_DAYS
 
@@ -184,7 +185,7 @@ class KinwallCoordinator(DataUpdateCoordinator[KinwallData]):
             return routines
         now = datetime.now(timezone.utc)
         for member in data.members:
-            if member.get("grownUp") is not False:
+            if not is_child(member):
                 continue
             kept = (reuse or {}).get(member["id"])
             if kept and _decision_current(kept, now):

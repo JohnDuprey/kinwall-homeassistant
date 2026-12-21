@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import KinwallCoordinator
+from .members import human_members
 from .entity import KinwallEntity, member_device_info
 
 
@@ -19,7 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         return
 
     entities: list[SensorEntity] = []
-    for member in coordinator.data.members:
+    for member in human_members(coordinator.data.members):
         entities.append(KinwallPointsSensor(coordinator, entry, member["id"], member["name"], "pointsToday", "points_today"))
         entities.append(KinwallPointsSensor(coordinator, entry, member["id"], member["name"], "pointsWeek", "points_week"))
         entities.append(KinwallChoresRemainingSensor(coordinator, entry, member["id"], member["name"]))
