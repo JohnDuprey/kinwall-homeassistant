@@ -57,7 +57,7 @@ paired wall screen. Entity IDs follow the device name: a member called Avery get
 | `sensor.<member>_points_today` | Member | Chore points earned today. |
 | `sensor.<member>_points_this_week` | Member | Chore points earned this week. |
 | `sensor.<member>_chores_remaining_today` | Member | Today's chores not done yet. |
-| `binary_sensor.<member>_<chore>` | Member, or Family for Anyone chores | One per chore: **on** once it's done today, off while it's open or not due today. Attributes: `due_today`, `points`, `completed_at`, and `checklist`, `checklist_done` and `checklist_total` when the chore has a checklist. Use it to wait for "the after-school checklist is done". Chores added later appear after you reload the integration. |
+| `binary_sensor.<member>_<chore>` | Member, or Family for Anyone chores | One per chore: **on** once it's done today, off while it's open or not due today. Attributes: `chore_id`, `member_id` (the Kinwall member's ID), `due_today`, `points`, `completed_at`, and `checklist`, `checklist_done` and `checklist_total` when the chore has a checklist. Use it to wait for "the after-school checklist is done". Chores added later appear after you reload the integration. |
 | `binary_sensor.<member>_free_time` | Member (kids) | **On** while the kid has Free time. See [Free time](#free-time). |
 | `switch.family_night_screen` | Family | The [Night screen](#night-screen) on every wall screen. |
 | `switch.<wall_screen>_night_screen` | Wall screen | The Night screen on one paired wall screen. |
@@ -130,10 +130,13 @@ reward the kid bought and started.
 
 | Attribute | What it says |
 |---|---|
+| `enabled` | Whether Routine mode is on for this kid. |
+| `locked` | Whether Kinwall has the kid's Free time locked right now. |
 | `reason` | Why it's on or off: `ready` (chores done), `bonus` (on only because of bonus Free time), `routine` (chores left), `scheduled` (before the routine starts), `bedtime` (after Free time ends) or `off` (Routine mode is off for this kid). |
-| `remaining` | How many required chores are left. |
+| `remaining`, `total` | How many required chores are left, and how many there are in all. |
 | `effectiveStart`, `effectiveCutoff` | When today's routine starts, and when Free time ends. Either can differ by weekday. |
 | `validUntil` | When this answer next changes (the end of a bonus, for example). |
+| `checkedAt`, `timezone` | When Kinwall worked this out, and the family timezone it used. |
 | `bonusActive` | Whether bonus Free time is running now. False on servers without bonus Free time. |
 | `bonusUntil` | When the current Free time ends, bonus included, or empty. |
 | `bonusMinutesToday` | Bonus minutes given today. |
