@@ -1,4 +1,5 @@
 """Coordinator: only re-fetches members/calendars/events/chores when /api/rev changes."""
+import pytest
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.kinwall.api import KinwallClient
@@ -205,3 +206,12 @@ async def test_without_a_household_timezone_home_assistants_date_is_used(hass, a
     coordinator = KinwallCoordinator(hass, KinwallClient(async_get_clientsession(hass), BASE_URL, "fc_key"), poll_interval=30)
     await coordinator.async_refresh()
     assert _chores_day_dates(aioclient_mock) == ["2026-03-09"]
+
+
+async def test_a_timeout_is_named_in_the_error(hass, aioclient_mock):
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    aioclient_mock.get(f"{BASE_URL}/api/rev", exc=TimeoutError())
+    coordinator = KinwallCoordinator(hass, KinwallClient(async_get_clientsession(hass), BASE_URL, "k"), 60)
+    with pytest.raises(UpdateFailed, match="timed out"):
+        await coordinator._async_update_data()

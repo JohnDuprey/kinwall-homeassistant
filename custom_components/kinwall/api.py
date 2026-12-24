@@ -25,6 +25,16 @@ def is_private_host(url: str) -> bool:
     return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # CGNAT / Tailscale
 
 
+REQUEST_TIMEOUT = 15  # seconds
+
+
+def describe(err: BaseException) -> str:
+    """An error's message for logs and setup retries; a timeout's own message is empty."""
+    if isinstance(err, TimeoutError):
+        return f"timed out after {REQUEST_TIMEOUT} seconds"
+    return str(err) or type(err).__name__
+
+
 class KinwallAuthError(Exception):
     """Raised on 401 responses."""
 
@@ -59,7 +69,7 @@ class KinwallClient:
         url = f"{self._base_url}{path}"
         headers = {"Authorization": f"Bearer {self._api_key}"}
         async with self._session.request(
-            method, url, headers=headers, json=json, params=params, timeout=ClientTimeout(total=15)
+            method, url, headers=headers, json=json, params=params, timeout=ClientTimeout(total=REQUEST_TIMEOUT)
         ) as resp:
             if resp.status == 401:
                 raise KinwallAuthError("invalid or expired API key")

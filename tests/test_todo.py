@@ -270,3 +270,41 @@ def test_api_error_exposes_server_reason() -> None:
     err = KinwallApiError("POST /x -> 409: ...", 409, '{"error":"Checklist not finished (2 left)","remaining":2}')
     assert err.status == 409 and err.reason == "Checklist not finished (2 left)"
     assert KinwallApiError("POST /x -> 500: boom", 500, "boom").reason is None
+
+
+async def test_a_chore_added_can_be_ticked_straight_away(hass, aioclient_mock):
+    """An automation adding then completing a chore mustn't hit the refresh debouncer's cooldown."""
+    from homeassistant.const import CONF_API_KEY, CONF_URL
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.kinwall.const import DOMAIN
+
+    base = "http://kinwall.local:8080"
+
+    def mock(rev, today):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(f"{base}/api/rev", json={"rev": rev, "revs": {"events": 1, "lists": 1, "chores": rev}})
+        aioclient_mock.get(f"{base}/api/settings", json={})
+        aioclient_mock.get(f"{base}/api/members", json=[{"id": "alex", "name": "Alex", "kind": "person", "grownUp": True, "pointsToday": 0, "pointsWeek": 0}])
+        for path in ("calendars", "events", "chores", "lists"):
+            aioclient_mock.get(f"{base}/api/{path}", json=[])
+        aioclient_mock.get(f"{base}/api/chores/day", json=today)
+        aioclient_mock.get(f"{base}/api/displays/night-screen", status=404)
+        aioclient_mock.post(f"{base}/api/webhooks", json={"id": "wh1"})
+        aioclient_mock.post(f"{base}/api/chores", json={"id": "c9"})
+        aioclient_mock.post(f"{base}/api/chores/c9/complete", json={})
+
+    mock(1, [])
+    hass.config.internal_url = "http://192.168.1.10:8123"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_URL: base, CONF_API_KEY: "key"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.data[DOMAIN][entry.entry_id].async_request_refresh()  # an earlier change: the debouncer is cooling down
+
+    mock(2, [{"id": "c9", "title": "Tidy desk", "memberId": "alex", "completed": False}])
+    await hass.services.async_call("todo", "add_item", {"entity_id": "todo.alex", "item": "Tidy desk"}, blocking=True)
+    await hass.services.async_call("todo", "update_item", {"entity_id": "todo.alex", "item": "Tidy desk", "status": "completed"}, blocking=True)
+    assert any(m == "POST" and str(u).endswith("/api/chores/c9/complete") for m, u, *_ in aioclient_mock.mock_calls)
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

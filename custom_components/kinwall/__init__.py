@@ -22,7 +22,7 @@ from homeassistant.helpers.network import get_url
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .api import KinwallApiError, KinwallAuthError, KinwallClient, is_private_host
+from .api import KinwallApiError, KinwallAuthError, KinwallClient, describe, is_private_host
 from .const import (
     ALL_WEBHOOK_EVENTS,
     CONF_KINWALL_WEBHOOK_EVENTS,
@@ -279,7 +279,7 @@ async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, clien
     except KinwallAuthError as err:
         raise ConfigEntryAuthFailed("Kinwall API key rejected") from err
     except (ClientError, TimeoutError) as err:
-        raise ConfigEntryNotReady(f"Kinwall unreachable while registering its webhook: {err}") from err
+        raise ConfigEntryNotReady(f"Kinwall unreachable while registering its webhook: {describe(err)}") from err
 
     if new_data != entry.data:
         hass.config_entries.async_update_entry(entry, data=new_data)
