@@ -102,7 +102,7 @@ The inputs:
 |---|---|---|
 | **Reward name** | Nintendo Switch | The reward to watch for. Any reward whose name contains this counts. |
 | **Move the bedtime** | When a parent marks it given | Or **When it's approved**: as soon as the reward is approved. A reward asked for on a parent's device, or one that needs no OK, is approved right away. |
-| **Only for this Kinwall member (optional)** | Empty: anyone | A Kinwall member ID, to count the reward for one kid only. |
+| **Only for this Kinwall member (optional)** | Empty: anyone | A Kinwall member ID, to count the reward for one kid only. Find it in the `member_id` attribute of any of the kid's [chore sensors](integration.md#entities). |
 | **Bedtime with the reward** | 6:30 PM | The later bedtime for the rest of the day. |
 | **Child's Free time (optional)** | Empty | The kid's Free time sensor. Bedtime then goes back to the time Free time ends that day in their Kinwall routine (it can differ by weekday). If Kinwall hasn't checked the new day within an hour, it uses **Usual bedtime**. |
 | **Usual bedtime** | 6:00 PM | What bedtime goes back to without a Free time sensor. |
