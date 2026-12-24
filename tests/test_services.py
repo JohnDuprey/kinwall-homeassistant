@@ -233,3 +233,24 @@ async def test_add_list_items_takes_the_lists_todo_entity(hass, aioclient_mock):
     assert _last_json(aioclient_mock, "/api/lists/pantry-1/items") == [{"title": "Gyoza"}]
     with pytest.raises(ServiceValidationError, match="not a Kinwall list"):
         await hass.services.async_call(DOMAIN, "add_list_items", {"list": "todo.shopping", "items": [{"title": "Gyoza"}]}, blocking=True)
+
+
+async def test_a_display_key_error_names_kinwalls_real_menu():
+    from custom_components.kinwall.api import KinwallApiError
+    from custom_components.kinwall.services import _call
+
+    async def refused():
+        raise KinwallApiError("403", 403, '{"error":"forbidden"}')
+
+    with pytest.raises(HomeAssistantError) as err:
+        await _call("add the items", refused())
+    assert "Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys" in str(err.value)
+
+
+def test_list_examples_use_real_list_entity_ids():
+    from pathlib import Path
+
+    import yaml
+
+    services = yaml.safe_load((Path(__file__).parent.parent / "custom_components" / "kinwall" / "services.yaml").read_text())
+    assert services["add_list_items"]["fields"]["list"]["example"].startswith("todo.family_")
