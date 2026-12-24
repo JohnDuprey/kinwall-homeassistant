@@ -1,6 +1,7 @@
 """DataUpdateCoordinator for Kinwall: cheap /api/rev poll, refetch only what changed."""
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
 from dataclasses import dataclass, field
@@ -92,6 +93,24 @@ class KinwallCoordinator(DataUpdateCoordinator[KinwallData]):
         self._day: str | None = None  # chores_today and the events window move with the day
         self.family_device_id: str | None = None  # set by async_setup_entry; member devices hang off it
         self.data = KinwallData()
+        self._write_refresh_lock = asyncio.Lock()
+        self._next_write_refresh: asyncio.Task | None = None
+
+    async def async_refresh_after_write(self) -> None:
+        """Refresh now (not debounced), once for all writes that finish together.
+
+        Each caller waits for a refresh that starts after its write, so the next step of an
+        automation sees the new item. Writes that land while one runs share the next one, and these
+        refreshes never overlap, so an older answer can't finish last and overwrite a newer one.
+        """
+        if self._next_write_refresh is None:
+            self._next_write_refresh = self.hass.async_create_task(self._write_refresh())
+        await asyncio.shield(self._next_write_refresh)
+
+    async def _write_refresh(self) -> None:
+        async with self._write_refresh_lock:
+            self._next_write_refresh = None  # a write from here on needs the refresh after this one
+            await self.async_refresh()
 
     def feature_on(self, feature: str | None) -> bool:
         """Whether a Kinwall feature switch is on (None, or a switch the server doesn't send: on)."""

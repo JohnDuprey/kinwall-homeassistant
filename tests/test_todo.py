@@ -308,3 +308,64 @@ async def test_a_chore_added_can_be_ticked_straight_away(hass, aioclient_mock):
     assert any(m == "POST" and str(u).endswith("/api/chores/c9/complete") for m, u, *_ in aioclient_mock.mock_calls)
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_items_added_together_share_one_refresh_that_starts_after_them(hass, aioclient_mock):
+    """Parallel adds mustn't run overlapping refreshes (an older one could finish last and win), and
+    each add still waits for a refresh that started after it, so add-then-tick works."""
+    import asyncio
+
+    from homeassistant.const import CONF_API_KEY, CONF_URL
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.kinwall.const import DOMAIN
+
+    base = "http://kinwall.local:8080"
+    titles = ("Feed fish", "Tidy desk", "Water plants")
+
+    def mock(rev, today):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(f"{base}/api/rev", json={"rev": rev, "revs": {"events": 1, "lists": 1, "chores": rev}})
+        aioclient_mock.get(f"{base}/api/settings", json={})
+        aioclient_mock.get(f"{base}/api/members", json=[{"id": "alex", "name": "Alex", "kind": "person", "grownUp": True, "pointsToday": 0, "pointsWeek": 0}])
+        for path in ("calendars", "events", "chores", "lists"):
+            aioclient_mock.get(f"{base}/api/{path}", json=[])
+        aioclient_mock.get(f"{base}/api/chores/day", json=today)
+        aioclient_mock.get(f"{base}/api/displays/night-screen", status=404)
+        aioclient_mock.post(f"{base}/api/webhooks", json={"id": "wh1"})
+        aioclient_mock.post(f"{base}/api/chores", json={"id": "new"})
+        for i in range(len(titles)):
+            aioclient_mock.post(f"{base}/api/chores/c{i}/complete", json={})
+
+    mock(1, [])
+    hass.config.internal_url = "http://192.168.1.10:8123"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_URL: base, CONF_API_KEY: "key"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    seen = {"running": 0, "most": 0, "runs": 0}
+    update = coordinator._async_update_data
+
+    async def counted():
+        seen["running"] += 1
+        seen["runs"] += 1
+        seen["most"] = max(seen["most"], seen["running"])
+        try:
+            await asyncio.sleep(0.01)
+            return await update()
+        finally:
+            seen["running"] -= 1
+
+    coordinator._async_update_data = counted
+    mock(2, [{"id": f"c{i}", "title": t, "memberId": "alex", "completed": False} for i, t in enumerate(titles)])
+    await asyncio.gather(*(
+        hass.services.async_call("todo", "add_item", {"entity_id": "todo.alex", "item": t}, blocking=True) for t in titles
+    ))
+    assert seen["most"] == 1  # never two refreshes at once
+    assert seen["runs"] < len(titles)  # adds that finish together share one
+    for t in titles:  # and every new item is there to tick straight away
+        await hass.services.async_call("todo", "update_item", {"entity_id": "todo.alex", "item": t, "status": "completed"}, blocking=True)
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
