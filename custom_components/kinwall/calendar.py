@@ -97,8 +97,8 @@ def _writable_calendar_id(calendars: list[dict], member_id: str | None) -> str |
 
 
 class _KinwallCalendarBase(KinwallEntity, CalendarEntity):
-    def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, unique_id: str) -> None:
-        super().__init__(coordinator, entry, unique_id)
+    def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, unique_id: str, member_id: str | None = None) -> None:
+        super().__init__(coordinator, entry, unique_id, member_id)
         self._attr_name = None  # has_entity_name: device name is used
 
     def _events_for(self) -> list[dict[str, Any]]:
@@ -137,7 +137,7 @@ class KinwallMemberCalendar(_KinwallCalendarBase):
     )
 
     def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, member_id: str, member_name: str) -> None:
-        super().__init__(coordinator, entry, f"{entry.entry_id}_calendar_{member_id}")
+        super().__init__(coordinator, entry, f"{entry.entry_id}_calendar_{member_id}", member_id)
         self._member_id = member_id
         self._attr_device_info = member_device_info(entry, member_id, member_name, coordinator.family_device_id)
 

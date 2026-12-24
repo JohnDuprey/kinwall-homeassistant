@@ -125,7 +125,7 @@ class KinwallChoreList(KinwallEntity, TodoListEntity):
     _attr_supported_features = TodoListEntityFeature.CREATE_TODO_ITEM | TodoListEntityFeature.UPDATE_TODO_ITEM
 
     def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, member_id: str, member_name: str) -> None:
-        super().__init__(coordinator, entry, f"{entry.entry_id}_todo_{member_id}")
+        super().__init__(coordinator, entry, f"{entry.entry_id}_todo_{member_id}", None if member_id == ANYONE_ID else member_id)
         self._member_id = member_id
         self._attr_name = None
         if member_id == ANYONE_ID:

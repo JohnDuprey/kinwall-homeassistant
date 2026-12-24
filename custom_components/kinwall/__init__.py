@@ -134,6 +134,26 @@ def _async_reload_on_feature_change(hass: HomeAssistant, entry: ConfigEntry, coo
     entry.async_on_unload(coordinator.async_add_listener(_changed))
 
 
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry) -> bool:
+    """Let a device be deleted only once Kinwall, read just now, no longer has its member or wall screen.
+
+    Entities aren't removed on their own when a member is missing (a server hiccup mustn't cost a
+    person's history); they show unavailable until someone deletes the device here.
+    """
+    coordinator: KinwallCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is None or not coordinator.last_update_success:
+        return False
+    prefix = f"{entry.entry_id}_"
+    keys = [ident.removeprefix(prefix) for domain, ident in device.identifiers if domain == DOMAIN and ident.startswith(prefix)]
+    if len(keys) != 1 or keys[0] == FAMILY_DEVICE_KEY:
+        return False
+    key = keys[0]
+    if key.startswith("display_"):
+        night = coordinator.data.night_screen
+        return night is not None and all(f"display_{d['id']}" != key for d in night.get("displays", []))
+    return all(m["id"] != key for m in coordinator.data.members)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:

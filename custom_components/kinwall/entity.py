@@ -49,13 +49,19 @@ class KinwallEntity(CoordinatorEntity[KinwallCoordinator]):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, unique_id: str) -> None:
+    def __init__(self, coordinator: KinwallCoordinator, entry: ConfigEntry, unique_id: str, member_id: str | None = None) -> None:
         super().__init__(coordinator)
         self._entry = entry
         self._attr_unique_id = unique_id
         self._feature = feature_of(entry, unique_id)
+        self._owner_id = member_id  # the family member this entity is about, if any
 
     @property
     def available(self) -> bool:
-        # Unavailable from the moment the family turns its feature off until the reload removes it.
-        return super().available and self.coordinator.feature_on(self._feature)
+        # Unavailable from the moment the family turns its feature off until the reload removes it,
+        # and once its member is gone from Kinwall (their device can then be deleted).
+        return (
+            super().available
+            and self.coordinator.feature_on(self._feature)
+            and (self._owner_id is None or any(m["id"] == self._owner_id for m in self.coordinator.data.members))
+        )

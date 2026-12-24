@@ -50,7 +50,7 @@ class KinwallFreeTimeSensor(KinwallEntity, BinarySensorEntity):
     _attr_icon = "mdi:gamepad-variant-outline"
 
     def __init__(self, coordinator, entry, member_id: str, member_name: str) -> None:
-        super().__init__(coordinator, entry, f"{entry.entry_id}_routine_{member_id}")
+        super().__init__(coordinator, entry, f"{entry.entry_id}_routine_{member_id}", member_id)
         self._member_id = member_id
         self._attr_device_info = member_device_info(entry, member_id, member_name, coordinator.family_device_id)
 

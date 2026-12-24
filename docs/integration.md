@@ -47,6 +47,10 @@ You get one device per family member, a **Family** device for shared things, and
 paired wall screen. Entity IDs follow the device name: a member called Avery gets
 `sensor.avery_points_today`.
 
+When someone is removed from Kinwall, their entities show as unavailable and keep their history.
+To remove them, open their device and choose **Delete**; it's offered only once Kinwall no longer
+has that member.
+
 | Entity | Device | What it is |
 |---|---|---|
 | `calendar.<member>` | Member | That member's events. You can add, edit and delete events; they go on the member's first calendar that can be edited. A repeating event changes only as a whole series: open its first date and choose all future events, or change it in Kinwall. Editing or deleting just one date is refused rather than changing every date. |
