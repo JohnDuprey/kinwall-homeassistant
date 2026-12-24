@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .members import is_child
-from .api import KinwallApiError, KinwallAuthError, KinwallClient
+from .api import KinwallApiError, KinwallAuthError, KinwallClient, describe
 from .const import DOMAIN, EVENTS_WINDOW_FUTURE_DAYS, EVENTS_WINDOW_PAST_DAYS
 
 _LOGGER = logging.getLogger(__name__)
@@ -112,7 +112,7 @@ class KinwallCoordinator(DataUpdateCoordinator[KinwallData]):
         except KinwallAuthError as err:
             raise ConfigEntryAuthFailed("Kinwall API key rejected") from err
         except Exception as err:  # noqa: BLE001 - surfaced via UpdateFailed
-            raise UpdateFailed(f"error polling rev: {err}") from err
+            raise UpdateFailed(f"error polling rev: {describe(err)}") from err
 
         rev = info["rev"]
         today = self.today()
@@ -164,7 +164,7 @@ class KinwallCoordinator(DataUpdateCoordinator[KinwallData]):
         except KinwallAuthError as err:
             raise ConfigEntryAuthFailed("Kinwall API key rejected") from err
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"error refreshing kinwall data: {err}") from err
+            raise UpdateFailed(f"error refreshing kinwall data: {describe(err)}") from err
         try:
             data.routines = await self._routines(data)
         except KinwallAuthError as err:

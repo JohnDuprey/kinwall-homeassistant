@@ -140,7 +140,7 @@ add_list_items:
           integration: kinwall
     list:
       required: true
-      example: todo.pantry
+      example: todo.family_pantry
       selector:
         entity:
           integration: kinwall

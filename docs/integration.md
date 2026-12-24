@@ -8,7 +8,8 @@ What the integration adds to Home Assistant, and how it behaves. To install it, 
 When you add the integration you give it two things:
 
 - **Kinwall address**: where Kinwall runs, such as `http://kinwall.local:8080`. If you leave off
-  `http://` or `https://`, it's added for you.
+  `http://` or `https://`, it's added for you: `http://` for an address on your home network (such
+  as `kinwall.lan`, `nas` or `192.168.1.20`), `https://` for anything else.
 - **API key (admin)**: make one in Kinwall on a parent's device under **Settings → Access →
   Advanced: connected apps, API keys and webhooks → API Keys → New admin key**. Kinwall shows it
   once; copy it and paste it into Home Assistant. Keep it private, like a password.
@@ -25,9 +26,9 @@ Two settings live under the integration's **Configure** button:
 
 ### How updates reach Home Assistant
 
-You don't need to set anything up for live updates. The integration registers its own webhook in
-Kinwall, so a change in Kinwall shows up in Home Assistant right away; the regular check is only a
-backup.
+The integration registers its own webhook in Kinwall, so a change in Kinwall shows up in Home
+Assistant right away; the regular check is only a backup. With the Kinwall app there's nothing to
+set up.
 
 - Every push is signed with a secret only Home Assistant and your Kinwall know. A push that isn't
   signed, or doesn't match, is refused.
@@ -36,6 +37,9 @@ backup.
   lists that changed, a chore change rereads chores and points, and anything else rereads the
   calendar too. A burst of changes is one refresh, and a new day refreshes everything once. Older
   servers refresh everything on each change.
+- If you run Kinwall yourself on your home network (Docker, a NAS), start it with
+  `ALLOW_PRIVATE_WEBHOOK_URLS=1`. Without it Kinwall refuses Home Assistant's home-network address,
+  and Home Assistant logs why once and checks Kinwall at the **Check every** interval instead.
 - If Kinwall runs outside your home network, it can only reach Home Assistant through an external
   address. Home Assistant shows a repair asking you to set one (**Settings → System → Network →
   Home Assistant URL**); until then the integration checks every minute instead.
@@ -46,6 +50,10 @@ backup.
 You get one device per family member, a **Family** device for shared things, and one device per
 paired wall screen. Entity IDs follow the device name: a member called Avery gets
 `sensor.avery_points_today`.
+
+When someone is removed from Kinwall, their entities show as unavailable and keep their history.
+To remove them, open their device and choose **Delete**; it's offered only once Kinwall no longer
+has that member.
 
 | Entity | Device | What it is |
 |---|---|---|
@@ -99,8 +107,9 @@ your own notes; the store and category line is never overwritten.
 
 With a Kinwall server newer than 1.5.0, pets can be family members. Pets keep their calendars, but
 get no points sensors, chore to-do lists or Free time sensor. A pet-care chore assigned to a person
-works as usual, and a chore covering several pets is still one chore. Update this integration
-before you add pets in Kinwall.
+works as usual, and a chore covering several pets is still one chore. If an older version of this
+integration already made points, chores or Free time entities for a pet, updating removes them; a
+person's entities are never touched.
 
 ## Events
 

@@ -218,3 +218,21 @@ async def test_rejected_key_while_registering_the_webhook_asks_to_reauthenticate
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress_by_handler(DOMAIN))
+
+
+async def test_a_refused_webhook_is_explained_once_not_on_every_reload(hass, aioclient_mock, caplog):
+    _mock_full_refresh(aioclient_mock)
+    refused = "Webhook URL must be a public https/http address (self-hosted: set ALLOW_PRIVATE_WEBHOOK_URLS=1 to reach a LAN receiver such as Home Assistant)"
+    aioclient_mock.post(f"{BASE_URL}/api/webhooks", status=400, json={"error": refused})
+    hass.config.internal_url = "http://192.168.1.10:8123"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_URL: BASE_URL, CONF_API_KEY: "fc_key"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    for _ in range(2):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    warnings = [r for r in caplog.records if r.levelname == "WARNING" and "webhook" in r.getMessage().lower()]
+    assert len(warnings) == 1, [r.getMessage() for r in warnings]
+    assert "ALLOW_PRIVATE_WEBHOOK_URLS=1" in warnings[0].getMessage()
+    assert "checks Kinwall every 60 seconds" in warnings[0].getMessage()

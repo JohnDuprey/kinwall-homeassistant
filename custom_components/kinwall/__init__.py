@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
 import secrets
-from urllib.parse import urlparse
 
 from aiohttp import ClientError
 from aiohttp.web import Request, Response
@@ -24,7 +22,7 @@ from homeassistant.helpers.network import get_url
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .api import KinwallApiError, KinwallAuthError, KinwallClient
+from .api import KinwallApiError, KinwallAuthError, KinwallClient, describe, is_private_host
 from .const import (
     ALL_WEBHOOK_EVENTS,
     CONF_KINWALL_WEBHOOK_EVENTS,
@@ -75,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_register_webhook(hass, entry, client)
 
     _async_remove_switched_off(hass, entry, coordinator)
+    _async_remove_pet_leftovers(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _async_reload_on_feature_change(hass, entry, coordinator)
@@ -88,6 +87,32 @@ def _async_remove_switched_off(hass: HomeAssistant, entry: ConfigEntry, coordina
     for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
         if not coordinator.feature_on(feature_of(entry, reg.unique_id)):
             registry.async_remove(reg.entity_id)
+
+
+# What integration versions before pets were left out (1.14.0 and older) made for every member, pets
+# too, by unique ID after "<entry_id>_". Pets keep only their calendar.
+PET_LEFTOVERS = (
+    (Platform.SENSOR, "sensor_{}_points_today"), (Platform.SENSOR, "sensor_{}_points_week"),
+    (Platform.SENSOR, "sensor_{}_chores_remaining_today"), (Platform.TODO, "todo_{}"), (Platform.BINARY_SENSOR, "routine_{}"),
+)
+
+
+@callback
+def _async_remove_pet_leftovers(hass: HomeAssistant, entry: ConfigEntry, coordinator: KinwallCoordinator) -> None:
+    """Remove a pet's points, chores and Free time entities left from an older version.
+
+    Only exact unique IDs of members Kinwall says are pets, so a person's entities (and their history)
+    are never touched. It runs after the first refresh, which fails setup when the members can't be
+    read, so a server problem removes nothing.
+    """
+    registry = er.async_get(hass)
+    for member in coordinator.data.members:
+        if member.get("kind") != "pet":
+            continue
+        for platform, pattern in PET_LEFTOVERS:
+            entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{pattern.format(member['id'])}")
+            if entity_id:
+                registry.async_remove(entity_id)
 
 
 @callback
@@ -105,6 +130,26 @@ def _async_reload_on_feature_change(hass: HomeAssistant, entry: ConfigEntry, coo
             hass.config_entries.async_schedule_reload(entry.entry_id)
 
     entry.async_on_unload(coordinator.async_add_listener(_changed))
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry) -> bool:
+    """Let a device be deleted only once Kinwall, read just now, no longer has its member or wall screen.
+
+    Entities aren't removed on their own when a member is missing (a server hiccup mustn't cost a
+    person's history); they show unavailable until someone deletes the device here.
+    """
+    coordinator: KinwallCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is None or not coordinator.last_update_success:
+        return False
+    prefix = f"{entry.entry_id}_"
+    keys = [ident.removeprefix(prefix) for domain, ident in device.identifiers if domain == DOMAIN and ident.startswith(prefix)]
+    if len(keys) != 1 or keys[0] == FAMILY_DEVICE_KEY:
+        return False
+    key = keys[0]
+    if key.startswith("display_"):
+        night = coordinator.data.night_screen
+        return night is not None and all(f"display_{d['id']}" != key for d in night.get("displays", []))
+    return all(m["id"] != key for m in coordinator.data.members)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -133,16 +178,26 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-def _is_private_host(url: str) -> bool:
-    """True for localhost, .local/.internal names and RFC1918/link-local/CGNAT addresses."""
-    host = (urlparse(url).hostname or "").lower().rstrip(".")
-    if host == "localhost" or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # CGNAT / Tailscale
+_is_private_host = is_private_host  # shared with the config flow, so both agree on "your network"
+
+
+WEBHOOK_WARNED = f"{DOMAIN}_webhook_warned"  # entry IDs already told why live updates are off, this run
+
+
+def _log_webhook_refused(hass: HomeAssistant, entry: ConfigEntry, callback_url: str, err: KinwallApiError) -> None:
+    """Say once per Home Assistant run why Kinwall won't push, not on every reload."""
+    warned: set[str] = hass.data.setdefault(WEBHOOK_WARNED, set())
+    hint = (
+        " A Kinwall you run yourself on your network needs ALLOW_PRIVATE_WEBHOOK_URLS=1 to reach Home "
+        "Assistant (the Kinwall app sets it)." if is_private_host(entry.data[CONF_URL]) else ""
+    )
+    level = logging.DEBUG if entry.entry_id in warned else logging.WARNING
+    warned.add(entry.entry_id)
+    _LOGGER.log(
+        level, "Kinwall refused Home Assistant's address for live updates (%s): %s. Until that's fixed, Home "
+        "Assistant checks Kinwall every %s seconds instead.%s", callback_url, err.reason or err,
+        entry.options.get(OPT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL), hint,
+    )
 
 
 async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, client: KinwallClient) -> None:
@@ -214,15 +269,17 @@ async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, clien
                 created = await client.create_webhook(callback_url, secret, ALL_WEBHOOK_EVENTS)
                 kinwall_webhook_id = created["id"]
             except KinwallApiError as err:
-                _LOGGER.warning("Kinwall: failed to register server-side webhook at %s: %s", callback_url, err)
+                _log_webhook_refused(hass, entry, callback_url, err)
                 kinwall_webhook_id = None
+            else:
+                hass.data.get(WEBHOOK_WARNED, set()).discard(entry.entry_id)
             new_data[CONF_KINWALL_WEBHOOK_ID] = kinwall_webhook_id
             new_data[CONF_KINWALL_WEBHOOK_URL] = callback_url if kinwall_webhook_id else None
             new_data[CONF_KINWALL_WEBHOOK_EVENTS] = list(ALL_WEBHOOK_EVENTS) if kinwall_webhook_id else None
     except KinwallAuthError as err:
         raise ConfigEntryAuthFailed("Kinwall API key rejected") from err
     except (ClientError, TimeoutError) as err:
-        raise ConfigEntryNotReady(f"Kinwall unreachable while registering its webhook: {err}") from err
+        raise ConfigEntryNotReady(f"Kinwall unreachable while registering its webhook: {describe(err)}") from err
 
     if new_data != entry.data:
         hass.config_entries.async_update_entry(entry, data=new_data)

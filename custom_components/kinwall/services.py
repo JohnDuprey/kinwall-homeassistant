@@ -147,7 +147,8 @@ async def _call(what: str, request) -> Any:
         if err.status == 403:
             raise HomeAssistantError(
                 f"Kinwall refused to {what}: the integration's API key is a display key. "
-                "This needs an admin key (Kinwall Settings → Access → API keys); reconfigure the integration with one."
+                "This needs an admin key (in Kinwall: Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys "
+                "→ New admin key); reconfigure the integration with one."
             ) from err
         raise HomeAssistantError(f"Kinwall could not {what}: {err.reason or err}") from err
 

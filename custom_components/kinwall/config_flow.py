@@ -12,7 +12,7 @@ from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import KinwallApiError, KinwallAuthError, KinwallClient
+from .api import KinwallApiError, KinwallAuthError, KinwallClient, is_private_host
 from .const import DEFAULT_CHORE_POINTS, DEFAULT_POLL_INTERVAL, DOMAIN, MAX_POLL_INTERVAL, MIN_POLL_INTERVAL, OPT_CHORE_POINTS, OPT_POLL_INTERVAL
 
 STEP_USER_SCHEMA = vol.Schema(
@@ -27,9 +27,7 @@ def normalize_url(raw: str) -> str | None:
     """Add a missing scheme (http for a home server, https otherwise); None if it isn't a web address."""
     url = raw.strip()
     if not re.match(r"^https?://", url, re.I):
-        host = url.split("/")[0].split(":")[0]
-        local = host == "localhost" or host.endswith(".local") or re.fullmatch(r"[\d.]+", host)
-        url = ("http://" if local else "https://") + url
+        url = ("http://" if is_private_host(url) else "https://") + url
     try:
         return url.rstrip("/") if urlparse(url).hostname else None
     except ValueError:
