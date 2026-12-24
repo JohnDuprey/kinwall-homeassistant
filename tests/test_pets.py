@@ -1,4 +1,6 @@
 """Pet identity is a calendar subject, never a points or Free time participant."""
+import pytest
+
 from custom_components.kinwall.members import human_members, is_child
 
 
@@ -29,11 +31,11 @@ OLD_PER_MEMBER = (("sensor", "sensor_{}_points_today"), ("sensor", "sensor_{}_po
                   ("sensor", "sensor_{}_chores_remaining_today"), ("todo", "todo_{}"))
 
 
-def _mock(aioclient_mock, members=PEOPLE_AND_PET, members_status=200):
+def _mock(aioclient_mock, members=PEOPLE_AND_PET, members_status=200, members_exc=None):
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{BASE_URL}/api/rev", json={"rev": 1})
     aioclient_mock.get(f"{BASE_URL}/api/settings", json={})
-    aioclient_mock.get(f"{BASE_URL}/api/members", json=members, status=members_status)
+    aioclient_mock.get(f"{BASE_URL}/api/members", json=members, status=members_status, exc=members_exc)
     aioclient_mock.get(f"{BASE_URL}/api/routine-mode/alex", status=404)
     for path in ("calendars", "events", "chores", "chores/day", "lists"):
         aioclient_mock.get(f"{BASE_URL}/api/{path}", json=[])
@@ -82,3 +84,27 @@ async def test_nothing_is_removed_when_the_members_cannot_be_read(hass, aioclien
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_RETRY
     assert _kept(hass, entry) == before
+
+
+PEOPLE_FROM_AN_OLDER_SERVER = [  # no `kind` at all: everyone is a person
+    {"id": "alex", "name": "Alex", "grownUp": True, "pointsToday": 1, "pointsWeek": 2},
+    {"id": "mochi", "name": "Mochi", "grownUp": False, "pointsToday": 0, "pointsWeek": 0},
+]
+
+
+@pytest.mark.parametrize(
+    ("members", "exc", "loads"),
+    [(PEOPLE_FROM_AN_OLDER_SERVER, None, True), ([], None, True), (PEOPLE_AND_PET, TimeoutError(), False)],
+    ids=["members without kind", "no members", "members read times out"],
+)
+async def test_no_person_entity_is_ever_removed(hass, aioclient_mock, members, exc, loads):
+    _mock(aioclient_mock, members=members, members_exc=exc)
+    hass.config.internal_url = "http://192.168.1.10:8123"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_URL: BASE_URL, CONF_API_KEY: "key"})
+    entry.add_to_hass(hass)
+    _old_entities(hass, entry)
+    before = _kept(hass, entry)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (entry.state is ConfigEntryState.LOADED) is loads
+    assert _kept(hass, entry) >= before  # nothing removed: without a pet kind, no member is a pet

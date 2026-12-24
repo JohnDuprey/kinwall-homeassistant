@@ -164,7 +164,7 @@ class KinwallChoreList(KinwallEntity, TodoListEntity):
             payload["memberId"] = self._member_id
         await _call("add the chore", self.coordinator.client.create_chore(payload))
         # Refresh now, not debounced: an automation may tick or edit the new item in its next step.
-        await self.coordinator.async_refresh()
+        await self.coordinator.async_refresh_after_write()
 
 
 class KinwallList(KinwallEntity, TodoListEntity):
@@ -216,7 +216,7 @@ class KinwallList(KinwallEntity, TodoListEntity):
         if notes:
             payload["notes"] = notes
         await _call("add the item", self.coordinator.client.create_list_items(self._list_id, payload))
-        await self.coordinator.async_refresh()  # now, not debounced, as for a new chore
+        await self.coordinator.async_refresh_after_write()  # as for a new chore
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
         self.coordinator.require(self._feature)

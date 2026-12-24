@@ -169,3 +169,14 @@ def test_setup_text_names_kinwalls_real_menu_for_api_keys():
         text = json.dumps(json.loads(path.read_text()), ensure_ascii=False)
         assert "Settings → API keys" not in text, path.name
         assert "Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys" in text, path.name
+
+
+def test_a_number_written_as_one_label_is_an_address_not_a_lan_name():
+    """aiohttp, like browsers, reads 134744072 and 0x8080808 as 8.8.8.8: public, so never http."""
+    from custom_components.kinwall import _is_private_host
+    from custom_components.kinwall.config_flow import normalize_url
+
+    for raw in ("0x8080808", "134744072:8080", "0X08080808", "0x8.0x8.0x8.0x8"):
+        assert normalize_url(raw).startswith("https://"), raw
+        assert not _is_private_host(normalize_url(raw)), raw
+    assert normalize_url("3232235777:8080") == "http://3232235777:8080"  # 192.168.1.1

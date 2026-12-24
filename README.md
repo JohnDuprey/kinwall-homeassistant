@@ -13,7 +13,8 @@ parts; use either or both:
 
 ## Install the integration
 
-You need a running Kinwall (the app below works) and a parent's device signed in to it.
+You need Home Assistant 2025.1 or newer, a running Kinwall (the app below works) and a parent's
+device signed in to it.
 
 1. In Home Assistant, go to **Settings → Marketplace → Add from link** (top right), enter
    `JohnDuprey/kinwall-homeassistant` and select **Add**. Choose **Integration** if it asks for
