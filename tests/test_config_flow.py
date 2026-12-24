@@ -158,3 +158,14 @@ def test_config_flow_and_setup_agree_on_what_is_private():
 
     for raw in ("kinwall.lan:8080", "nas:8080", "10.1.2.3", "example.com", "8.8.8.8", "kinwall.local", "[fd00::1]:80"):
         assert normalize_url(raw).startswith("http://") == _is_private_host(normalize_url(raw)), raw
+
+
+def test_setup_text_names_kinwalls_real_menu_for_api_keys():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent / "custom_components" / "kinwall"
+    for path in (root / "strings.json", *sorted((root / "translations").glob("*.json"))):
+        text = json.dumps(json.loads(path.read_text()), ensure_ascii=False)
+        assert "Settings → API keys" not in text, path.name
+        assert "Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys" in text, path.name

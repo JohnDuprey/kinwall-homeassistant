@@ -11,16 +11,16 @@
           "url": "Where Kinwall runs, like {example_url}. If you leave off http:// or https://, it's added for you.",
           "api_key": "The key's scope must be admin. It works like a password, so keep it private."
         },
-        "description": "Make an admin API key in Kinwall under Settings → API keys, then paste it here. Home Assistant uses it to read your family's data and to register the push webhook."
+        "description": "In Kinwall, on a parent's device, make an admin key under Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys → New admin key, then paste it here. Home Assistant uses it to read your family's data and to register the push webhook."
       },
       "reauth_confirm": {
         "title": "Sign in to Kinwall again",
         "data": {
           "api_key": "API key (admin)"
         },
-        "description": "Kinwall refused the saved API key, so it may have been deleted or replaced. Make a new admin key under Settings → API keys and paste it here.",
+        "description": "Kinwall refused the saved API key, so it may have been deleted or replaced. Make a new admin key under Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys → New admin key and paste it here.",
         "data_description": {
-          "api_key": "The new admin key from Kinwall under Settings → API keys."
+          "api_key": "The new admin key from Kinwall (Settings → Access → Advanced: connected apps, API keys and webhooks → API Keys)."
         }
       }
     },
