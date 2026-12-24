@@ -26,9 +26,9 @@ Two settings live under the integration's **Configure** button:
 
 ### How updates reach Home Assistant
 
-You don't need to set anything up for live updates. The integration registers its own webhook in
-Kinwall, so a change in Kinwall shows up in Home Assistant right away; the regular check is only a
-backup.
+The integration registers its own webhook in Kinwall, so a change in Kinwall shows up in Home
+Assistant right away; the regular check is only a backup. With the Kinwall app there's nothing to
+set up.
 
 - Every push is signed with a secret only Home Assistant and your Kinwall know. A push that isn't
   signed, or doesn't match, is refused.
@@ -37,6 +37,9 @@ backup.
   lists that changed, a chore change rereads chores and points, and anything else rereads the
   calendar too. A burst of changes is one refresh, and a new day refreshes everything once. Older
   servers refresh everything on each change.
+- If you run Kinwall yourself on your home network (Docker, a NAS), start it with
+  `ALLOW_PRIVATE_WEBHOOK_URLS=1`. Without it Kinwall refuses Home Assistant's home-network address,
+  and Home Assistant logs why once and checks Kinwall at the **Check every** interval instead.
 - If Kinwall runs outside your home network, it can only reach Home Assistant through an external
   address. Home Assistant shows a repair asking you to set one (**Settings → System → Network →
   Home Assistant URL**); until then the integration checks every minute instead.

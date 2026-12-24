@@ -181,6 +181,25 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 _is_private_host = is_private_host  # shared with the config flow, so both agree on "your network"
 
 
+WEBHOOK_WARNED = f"{DOMAIN}_webhook_warned"  # entry IDs already told why live updates are off, this run
+
+
+def _log_webhook_refused(hass: HomeAssistant, entry: ConfigEntry, callback_url: str, err: KinwallApiError) -> None:
+    """Say once per Home Assistant run why Kinwall won't push, not on every reload."""
+    warned: set[str] = hass.data.setdefault(WEBHOOK_WARNED, set())
+    hint = (
+        " A Kinwall you run yourself on your network needs ALLOW_PRIVATE_WEBHOOK_URLS=1 to reach Home "
+        "Assistant (the Kinwall app sets it)." if is_private_host(entry.data[CONF_URL]) else ""
+    )
+    level = logging.DEBUG if entry.entry_id in warned else logging.WARNING
+    warned.add(entry.entry_id)
+    _LOGGER.log(
+        level, "Kinwall refused Home Assistant's address for live updates (%s): %s. Until that's fixed, Home "
+        "Assistant checks Kinwall every %s seconds instead.%s", callback_url, err.reason or err,
+        entry.options.get(OPT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL), hint,
+    )
+
+
 async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, client: KinwallClient) -> None:
     """Register an HA webhook and point a new Kinwall webhook at it."""
     webhook_id = entry.data.get(CONF_WEBHOOK_ID)
@@ -250,8 +269,10 @@ async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, clien
                 created = await client.create_webhook(callback_url, secret, ALL_WEBHOOK_EVENTS)
                 kinwall_webhook_id = created["id"]
             except KinwallApiError as err:
-                _LOGGER.warning("Kinwall: failed to register server-side webhook at %s: %s", callback_url, err)
+                _log_webhook_refused(hass, entry, callback_url, err)
                 kinwall_webhook_id = None
+            else:
+                hass.data.get(WEBHOOK_WARNED, set()).discard(entry.entry_id)
             new_data[CONF_KINWALL_WEBHOOK_ID] = kinwall_webhook_id
             new_data[CONF_KINWALL_WEBHOOK_URL] = callback_url if kinwall_webhook_id else None
             new_data[CONF_KINWALL_WEBHOOK_EVENTS] = list(ALL_WEBHOOK_EVENTS) if kinwall_webhook_id else None
