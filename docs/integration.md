@@ -99,8 +99,9 @@ your own notes; the store and category line is never overwritten.
 
 With a Kinwall server newer than 1.5.0, pets can be family members. Pets keep their calendars, but
 get no points sensors, chore to-do lists or Free time sensor. A pet-care chore assigned to a person
-works as usual, and a chore covering several pets is still one chore. Update this integration
-before you add pets in Kinwall.
+works as usual, and a chore covering several pets is still one chore. If an older version of this
+integration already made points, chores or Free time entities for a pet, updating removes them; a
+person's entities are never touched.
 
 ## Events
 

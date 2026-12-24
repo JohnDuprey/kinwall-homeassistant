@@ -75,6 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_register_webhook(hass, entry, client)
 
     _async_remove_switched_off(hass, entry, coordinator)
+    _async_remove_pet_leftovers(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _async_reload_on_feature_change(hass, entry, coordinator)
@@ -88,6 +89,32 @@ def _async_remove_switched_off(hass: HomeAssistant, entry: ConfigEntry, coordina
     for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
         if not coordinator.feature_on(feature_of(entry, reg.unique_id)):
             registry.async_remove(reg.entity_id)
+
+
+# What integration versions before pets were left out (1.14.0 and older) made for every member, pets
+# too, by unique ID after "<entry_id>_". Pets keep only their calendar.
+PET_LEFTOVERS = (
+    (Platform.SENSOR, "sensor_{}_points_today"), (Platform.SENSOR, "sensor_{}_points_week"),
+    (Platform.SENSOR, "sensor_{}_chores_remaining_today"), (Platform.TODO, "todo_{}"), (Platform.BINARY_SENSOR, "routine_{}"),
+)
+
+
+@callback
+def _async_remove_pet_leftovers(hass: HomeAssistant, entry: ConfigEntry, coordinator: KinwallCoordinator) -> None:
+    """Remove a pet's points, chores and Free time entities left from an older version.
+
+    Only exact unique IDs of members Kinwall says are pets, so a person's entities (and their history)
+    are never touched. It runs after the first refresh, which fails setup when the members can't be
+    read, so a server problem removes nothing.
+    """
+    registry = er.async_get(hass)
+    for member in coordinator.data.members:
+        if member.get("kind") != "pet":
+            continue
+        for platform, pattern in PET_LEFTOVERS:
+            entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{pattern.format(member['id'])}")
+            if entity_id:
+                registry.async_remove(entity_id)
 
 
 @callback
