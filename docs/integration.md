@@ -8,7 +8,8 @@ What the integration adds to Home Assistant, and how it behaves. To install it, 
 When you add the integration you give it two things:
 
 - **Kinwall address**: where Kinwall runs, such as `http://kinwall.local:8080`. If you leave off
-  `http://` or `https://`, it's added for you.
+  `http://` or `https://`, it's added for you: `http://` for an address on your home network (such
+  as `kinwall.lan`, `nas` or `192.168.1.20`), `https://` for anything else.
 - **API key (admin)**: make one in Kinwall on a parent's device under **Settings → Access →
   Advanced: connected apps, API keys and webhooks → API Keys → New admin key**. Kinwall shows it
   once; copy it and paste it into Home Assistant. Keep it private, like a password.

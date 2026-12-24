@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
 import secrets
-from urllib.parse import urlparse
 
 from aiohttp import ClientError
 from aiohttp.web import Request, Response
@@ -24,7 +22,7 @@ from homeassistant.helpers.network import get_url
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .api import KinwallApiError, KinwallAuthError, KinwallClient
+from .api import KinwallApiError, KinwallAuthError, KinwallClient, is_private_host
 from .const import (
     ALL_WEBHOOK_EVENTS,
     CONF_KINWALL_WEBHOOK_EVENTS,
@@ -180,16 +178,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-def _is_private_host(url: str) -> bool:
-    """True for localhost, .local/.internal names and RFC1918/link-local/CGNAT addresses."""
-    host = (urlparse(url).hostname or "").lower().rstrip(".")
-    if host == "localhost" or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # CGNAT / Tailscale
+_is_private_host = is_private_host  # shared with the config flow, so both agree on "your network"
 
 
 async def _async_register_webhook(hass: HomeAssistant, entry: ConfigEntry, client: KinwallClient) -> None:

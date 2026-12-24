@@ -134,3 +134,27 @@ async def test_user_flow_invalid_url(hass):
         result["flow_id"], {CONF_URL: "http://", CONF_API_KEY: "fc_key"}
     )
     assert result2["errors"] == {"base": "invalid_url"}
+
+
+def test_missing_scheme_uses_http_only_for_hosts_on_your_network():
+    from custom_components.kinwall.config_flow import normalize_url
+
+    for raw, url in (
+        ("kinwall.lan:8080", "http://kinwall.lan:8080"), ("nas:8080/", "http://nas:8080"),
+        ("kinwall.home", "http://kinwall.home"), ("kinwall.internal:8080", "http://kinwall.internal:8080"),
+        ("192.168.1.5:8080", "http://192.168.1.5:8080"), ("100.64.0.7", "http://100.64.0.7"),
+        ("[fd00::1]:8080", "http://[fd00::1]:8080"), ("localhost:8080", "http://localhost:8080"),
+        ("kinwall.local:8080", "http://kinwall.local:8080"),
+        # Public hosts are never downgraded to http.
+        ("family.kinwall.app", "https://family.kinwall.app"), ("8.8.8.8:8080", "https://8.8.8.8:8080"),
+        ("http://example.com", "http://example.com"), ("HTTPS://kinwall.lan", "HTTPS://kinwall.lan"),
+    ):
+        assert normalize_url(raw) == url, raw
+
+
+def test_config_flow_and_setup_agree_on_what_is_private():
+    from custom_components.kinwall import _is_private_host
+    from custom_components.kinwall.config_flow import normalize_url
+
+    for raw in ("kinwall.lan:8080", "nas:8080", "10.1.2.3", "example.com", "8.8.8.8", "kinwall.local", "[fd00::1]:80"):
+        assert normalize_url(raw).startswith("http://") == _is_private_host(normalize_url(raw)), raw

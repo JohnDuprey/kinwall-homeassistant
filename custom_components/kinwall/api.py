@@ -1,11 +1,28 @@
 """Thin async client for the Kinwall API (see the kinwall repo's docs/integrations/rest-api.md)."""
 from __future__ import annotations
 
+import ipaddress
 import json
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from typing import Any
 
 from aiohttp import ClientSession, ClientTimeout
+
+
+def is_private_host(url: str) -> bool:
+    """Kinwall on your own network: localhost, a name with no dot (a LAN or Docker name),
+    .local/.lan/.home/.internal/.localhost names, and private, link-local or CGNAT addresses.
+    The config flow adds http:// only for these, and setup uses Home Assistant's internal URL only for these."""
+    host = (urlparse(url if "//" in url else f"//{url}").hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    if host == "localhost" or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host  # a single-label name never resolves on the public internet
+    return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # CGNAT / Tailscale
 
 
 class KinwallAuthError(Exception):
