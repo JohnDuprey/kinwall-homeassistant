@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
 from urllib.parse import quote, urlparse
 from typing import Any
 
@@ -21,7 +22,10 @@ def is_private_host(url: str) -> bool:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return "." not in host  # a single-label name never resolves on the public internet
+        try:  # 134744072, 0x8080808 or 0x8.0x8.0x8.0x8: an IPv4 address in a form the network stack accepts
+            ip = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return "." not in host  # a single-label name never resolves on the public internet
     return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")  # CGNAT / Tailscale
 
 
