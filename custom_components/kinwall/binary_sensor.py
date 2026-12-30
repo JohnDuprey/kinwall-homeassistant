@@ -116,6 +116,7 @@ class KinwallChoreDoneSensor(KinwallEntity, BinarySensorEntity):
             "member_id": chore.get("memberId"),
             "points": chore.get("points"),
             "due_today": today is not None,
+            "optional": bool(today and today.get("optional")),  # due but not required today (no school)
             "completed_at": today.get("completedAt") if today else None,
             "checklist": cl["name"] if cl else None,
             "checklist_done": cl["done"] if cl else None,

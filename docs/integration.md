@@ -59,13 +59,13 @@ has that member.
 |---|---|---|
 | `calendar.<member>` | Member | That member's events. You can add, edit and delete events; they go on the member's first calendar that can be edited. A repeating event changes only as a whole series: open its first date and choose all future events, or change it in Kinwall. Editing or deleting just one date is refused rather than changing every date. |
 | `calendar.family` | Family | Everyone's events together. Read-only. |
-| `todo.<member>` | Member | That member's chores for today, by the family's timezone set in Kinwall. Checking one off completes it in Kinwall; unchecking undoes it. Adding an item creates a one-off chore due today. Chores can't be deleted from Home Assistant, so **Clear completed items** does nothing to them; delete a chore in Kinwall. |
+| `todo.<member>` | Member | That member's chores for today, by the family's timezone set in Kinwall. Checking one off completes it in Kinwall; unchecking undoes it. Adding an item creates a one-off chore due today. Chores can't be deleted from Home Assistant, so **Clear completed items** does nothing to them; delete a chore in Kinwall. A chore that's only required on school days is optional on a day with no school: it stays off the list until someone ticks it in Kinwall, so it never counts as open. |
 | `todo.family` | Family | Chores for **Anyone** (nobody assigned) due today. |
 | `todo.family_<list>` | Family | One per Kinwall list (shopping, to-do or reusable). See [Lists](#lists). |
 | `sensor.<member>_points_today` | Member | Chore points earned today. |
 | `sensor.<member>_points_this_week` | Member | Chore points earned this week. |
-| `sensor.<member>_chores_remaining_today` | Member | Today's chores not done yet. |
-| `binary_sensor.<member>_<chore>` | Member, or Family for Anyone chores | One per chore: **on** once it's done today, off while it's open or not due today. Attributes: `chore_id`, `member_id` (the Kinwall member's ID), `due_today`, `points`, `completed_at`, and `checklist`, `checklist_done` and `checklist_total` when the chore has a checklist. Use it to wait for "the after-school checklist is done". Chores added later appear after you reload the integration. |
+| `sensor.<member>_chores_remaining_today` | Member | Today's chores not done yet. Optional chores (on a day with no school) don't count, ticked or not. |
+| `binary_sensor.<member>_<chore>` | Member, or Family for Anyone chores | One per chore: **on** once it's done today, off while it's open or not due today. Attributes: `chore_id`, `member_id` (the Kinwall member's ID), `due_today`, `optional` (true when it's on today but not required, because there's no school), `points`, `completed_at`, and `checklist`, `checklist_done` and `checklist_total` when the chore has a checklist. Use it to wait for "the after-school checklist is done". Chores added later appear after you reload the integration. |
 | `binary_sensor.<member>_free_time` | Member (kids) | **On** while the kid has Free time. See [Free time](#free-time). |
 | `switch.family_night_screen` | Family | The [Night screen](#night-screen) on every wall screen. |
 | `switch.<wall_screen>_night_screen` | Wall screen | The Night screen on one paired wall screen. |

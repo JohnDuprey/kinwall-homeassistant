@@ -57,7 +57,7 @@ class KinwallPointsSensor(_MemberSensor):
 
 
 class KinwallChoresRemainingSensor(_MemberSensor):
-    """Count of today's chores not yet completed for this member."""
+    """Count of today's chores not yet completed for this member; optional ones (no school today) aren't left to do."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:checkbox-marked-circle-outline"
@@ -71,5 +71,5 @@ class KinwallChoresRemainingSensor(_MemberSensor):
         return sum(
             1
             for c in self.coordinator.data.chores_today
-            if c.get("memberId") == self._member_id and not c.get("completed")
+            if c.get("memberId") == self._member_id and not c.get("completed") and not c.get("optional")
         )
