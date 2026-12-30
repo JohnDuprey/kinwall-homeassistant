@@ -134,9 +134,12 @@ class KinwallChoreList(KinwallEntity, TodoListEntity):
             self._attr_device_info = member_device_info(entry, member_id, member_name, coordinator.family_device_id)
 
     def _chores(self) -> list[dict[str, Any]]:
+        # An unticked optional chore (Kinwall: no school today) is left out: the list's open-item count
+        # is the entity's state, and that chore isn't left to do. Ticked, it stays as done.
+        chores = [c for c in self.coordinator.data.chores_today if c.get("completed") or not c.get("optional")]
         if self._member_id == ANYONE_ID:
-            return [c for c in self.coordinator.data.chores_today if not c.get("memberId")]
-        return [c for c in self.coordinator.data.chores_today if c.get("memberId") == self._member_id]
+            return [c for c in chores if not c.get("memberId")]
+        return [c for c in chores if c.get("memberId") == self._member_id]
 
     @property
     def todo_items(self) -> list[TodoItem]:

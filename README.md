@@ -97,6 +97,7 @@ says why it can't run.
 | `kinwall.add_list_items` | 1.4.0 or newer |
 | Meal kit tracking (`kit_received`) | 1.5.0 or newer |
 | Bonus Free time, `kit_servings`, pets as family members | Newer than 1.5.0 |
+| Optional chores on days with no school (left out of the counts) | Newer than 1.5.0 |
 
 ## Development
 
